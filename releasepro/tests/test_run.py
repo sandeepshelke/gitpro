@@ -13,10 +13,10 @@ import pytest
 from releasepro import cli, config as rcfg, release as rel
 
 ROOT = Path(__file__).resolve().parent.parent
-REPO = "Yantrakar/gitpro"
+REPO = "sandeepshelke/gitpro"
 PUBLISHER_URL = "https://marketplace.visualstudio.com/manage/publishers/yantrakar"
 SITE_URL = "https://gitpro.dev/"
-MCP_NAME = "io.github.Yantrakar/gitpro"
+MCP_NAME = "io.github.sandeepshelke/gitpro"
 OPENVSX_API = rel.OPENVSX + "/yantrakar/gitpro"
 CONFIG = f"""
 [release]
@@ -984,7 +984,7 @@ def test_a_failed_job_names_a_log_that_works_while_the_run_waits(world, capsys):
     assert release("--run", "42", "--yes") == 1
     err = capsys.readouterr().err
     assert "job pypi failure: https://github.com/o/r/actions/runs/42/job/99" in err
-    assert "gh api repos/Yantrakar/gitpro/actions/jobs/99/logs" in err and "--log-failed" in err
+    assert "gh api repos/sandeepshelke/gitpro/actions/jobs/99/logs" in err and "--log-failed" in err
     assert "trusted publisher" not in err
 
 

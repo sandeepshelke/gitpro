@@ -2,7 +2,7 @@
 
 Written 2026-10-21. Status: 0.1.0 built; 0.2.0 specified, not built (section 10 and
 [spec 01](01-local-and-azure.md)). Source: the release pipeline of
-[Yantrakar/gitpro](https://github.com/Yantrakar/gitpro) at main 24cf9f9 (release 0.4.3),
+[sandeepshelke/gitpro](https://github.com/sandeepshelke/gitpro) at main 24cf9f9 (release 0.4.3),
 described in its `docs/spec/20-release.md`. Facts about other services were checked on
 2026-10-21 and carry their source. Anything not checked says **unverified**.
 
@@ -133,7 +133,7 @@ template that every repo carries in its own file.
 8. `site`: needs every channel job, with
    `if: ${{ !cancelled() && !failure() && <required channels> == 'success' }}`.
 
-In refer mode the called workflows are `Yantrakar/releasepro/.github/workflows/<x>.yml@<sha>`.
+In refer mode the called workflows are `sandeepshelke/releasepro/.github/workflows/<x>.yml@<sha>`.
 In copy mode they are `./.github/workflows/<x>.yml`.
 
 ### 5.3 `releasepro.toml`
@@ -312,7 +312,8 @@ may reword the draft, using only what the changelog says (section 5.6).
    upload; a pending trusted publisher "does not create a project or reserve a project's
    name until it is actually used to publish" (docs.pypi.org, "Creating a PyPI project with
    a Trusted Publisher", checked 2026-10-21).
-6. The GitHub repo: created public on 2026-10-21, github.com/Yantrakar/releasepro.
+6. The GitHub repo: created public on 2026-10-21 as github.com/sandeepshelke/releasepro, moved to
+   github.com/sandeepshelke/releasepro on 2026-11-26.
 7. Release notes and marketing notes: **releasepro makes both**, asked for on 2026-10-21
    ("releasepro should create rlease notes, marketing notes available"). Made from the
    changelog, published with the release, posted by a person (section 5.7).

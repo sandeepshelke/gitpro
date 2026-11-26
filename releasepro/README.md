@@ -10,7 +10,7 @@ One gated GitHub Actions release run for any repo:
 The promise: **a version is announced only once it can be installed from every
 channel, and nothing is published without a person's yes.**
 
-releasepro started as the release tool of [gitpro](https://github.com/Yantrakar/gitpro),
+releasepro started as the release tool of [gitpro](https://github.com/sandeepshelke/gitpro),
 which releases to GitHub, PyPI, the VS Code Marketplace, Open VSX, the MCP Registry
 and its site from one run. The spec is [docs/spec/00-product.md](docs/spec/00-product.md).
 
@@ -142,7 +142,7 @@ mode. Local mode has no `version` and no `notes` command.
 ## In a workflow: the `verify` action
 
 ```yaml
-- uses: Yantrakar/releasepro@<full commit sha>
+- uses: sandeepshelke/releasepro@<full commit sha>
   with:
     version: 1.2.3          # default: the version file
     wait-minutes: 20

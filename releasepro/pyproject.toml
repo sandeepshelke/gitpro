@@ -27,9 +27,9 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Yantrakar/releasepro"
-Issues = "https://github.com/Yantrakar/releasepro/issues"
-Changelog = "https://github.com/Yantrakar/releasepro/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/sandeepshelke/releasepro"
+Issues = "https://github.com/sandeepshelke/releasepro/issues"
+Changelog = "https://github.com/sandeepshelke/releasepro/blob/main/CHANGELOG.md"
 
 [project.scripts]
 releasepro = "releasepro.cli:main"

@@ -1,7 +1,7 @@
 # How releasepro releases itself. Spec: docs/spec/00-product.md, section 5.3.
 
 [release]
-repo = "Yantrakar/releasepro"
+repo = "sandeepshelke/releasepro"
 version_file = "src/releasepro/VERSION"   # the first word of line 1 is X.Y.Z
 branch = "main"
 workflow = "release.yml"
