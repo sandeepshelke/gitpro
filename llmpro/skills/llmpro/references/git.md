@@ -26,4 +26,4 @@ In the store's `config.toml`, `[privacy] local_identities = ["work"]` keeps the 
 
 ## More
 
-gitpro's own guide: https://github.com/Yantrakar/gitpro/blob/main/docs/guide.md
+gitpro's own guide: https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md

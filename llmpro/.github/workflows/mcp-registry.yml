@@ -5,8 +5,8 @@ name: MCP Registry
 # Release calls it when the repository variable PUBLISH_MCP is "true".
 # It signs in with this workflow's GitHub OIDC token, which the registry
 # maps to io.github.<owner of this repo>/*; no token is stored. So the name
-# io.github.Yantrakar/llmpro can be published only from a repo in the
-# Yantrakar org. A registry version cannot be changed once published, so a
+# io.github.sandeepshelke/llmpro can be published only from a repo in the
+# sandeepshelke account. A registry version cannot be changed once published, so a
 # version that is already there is left alone. Run it by hand to publish an
 # existing tag.
 on:

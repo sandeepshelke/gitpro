@@ -111,7 +111,7 @@ All notable changes to llmpro (developed as agentspro). The format follows
   keeps it up to date, and leaves a copy alone once its first marker line is taken out.
 - A Claude Code plugin in this repo, with the skill, the MCP server and a hook before each
   Bash call that asks gitpro (when it can) whether the git identity is right. Install it
-  with `/plugin marketplace add Yantrakar/llmpro`, then `/plugin install llmpro@llmpro`.
+  with `/plugin marketplace add sandeepshelke/llmpro`, then `/plugin install llmpro@llmpro`.
 - Lessons: a feedback or project memory may carry `cue`, `evidence` and `confidence`.
   `llmpro check` fails a lesson that cites a chat that is not there, or a file under
   `local/` or `sessions/`. AGENTS.md and the skill ask for at most one lesson per

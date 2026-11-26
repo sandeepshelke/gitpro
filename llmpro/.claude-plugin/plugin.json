@@ -2,6 +2,6 @@
   "name": "llmpro",
   "description": "One store for your assistants' chats, memories and skills, kept free of secrets, with git identity checks.",
   "author": {"name": "Yantrakar"},
-  "repository": "https://github.com/Yantrakar/llmpro",
+  "repository": "https://github.com/sandeepshelke/llmpro",
   "license": "MIT"
 }

@@ -44,7 +44,7 @@
   hand; reads the version from `src/agentspro/__init__.py`), `mcp-registry.yml`.
 - Local test environment: `.venv/` (made with uv) has `-e .[test]`, `build` and `pyyaml`.
 
-## gitpro 0.4.0 (released; `main` of github.com/Yantrakar/gitpro)
+## gitpro 0.4.0 (released; `main` of github.com/sandeepshelke/gitpro)
 
 Read gitpro's code with `git -C ../gitpro show origin/main:<path>` if you need more; never
 edit that repo or its working tree.

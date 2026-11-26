@@ -22,9 +22,9 @@ classifiers = [
 ]
 
 [project.urls]
-Source = "https://github.com/Yantrakar/llmpro"
-Issues = "https://github.com/Yantrakar/llmpro/issues"
-Changelog = "https://github.com/Yantrakar/llmpro/blob/main/CHANGELOG.md"
+Source = "https://github.com/sandeepshelke/llmpro"
+Issues = "https://github.com/sandeepshelke/llmpro/issues"
+Changelog = "https://github.com/sandeepshelke/llmpro/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 git = ["gitpro>=0.4,<0.6"]

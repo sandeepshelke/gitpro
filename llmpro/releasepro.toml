@@ -1,8 +1,8 @@
-# How llmpro releases, run by releasepro (https://github.com/Yantrakar/releasepro).
+# How llmpro releases, run by releasepro (https://github.com/sandeepshelke/releasepro).
 # Spec: docs/spec/21-releasepro.md.
 
 [release]
-repo = "Yantrakar/llmpro"
+repo = "sandeepshelke/llmpro"
 version_file = "src/llmpro/VERSION"   # the first word of line 1 is X.Y.Z
 branch = "main"
 workflow = "release.yml"

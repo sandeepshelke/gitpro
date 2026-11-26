@@ -78,7 +78,7 @@ def test_plugin_json():
     assert 'version' not in market and all('version' not in p for p in market['plugins'])
     assert plugin['description']
     assert plugin['author'] == {'name': 'Yantrakar'}
-    assert plugin['repository'] == 'https://github.com/Yantrakar/llmpro'
+    assert plugin['repository'] == 'https://github.com/sandeepshelke/llmpro'
     assert plugin['license'] == 'MIT'
 
 

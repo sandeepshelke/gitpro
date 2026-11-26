@@ -44,7 +44,7 @@ From 03 to 07: `gitpro.get()`, `tools.which`, `plugins.base.SetupItem`, `setup.I
 4. `references/git.md`: what the `git_*` MCP tools and `llmpro git ...` give when gitpro is installed,
    gitpro's own rules in short (edit only the TOML, `gitpro setup -n` first, never read private keys),
    how `local_identities` uses it, and that gitpro's guide is at
-   `https://github.com/Yantrakar/gitpro/blob/main/docs/guide.md`. Do not copy gitpro's skill.
+   `https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md`. Do not copy gitpro's skill.
 5. The skill folder ships in the wheel as package data (`llmpro/skills/llmpro/...`; keep the repo copy
    at the top as the source, and have the build include it, for example with hatch `force-include`).
 
@@ -63,7 +63,7 @@ From 03 to 07: `gitpro.get()`, `tools.which`, `plugins.base.SetupItem`, `setup.I
 
 7. `.claude-plugin/plugin.json`: `name` `llmpro`, `version` the package version (no version from 0.1.1:
    see 21), a one-line
-   `description`, `author` `{"name": "Yantrakar"}`, `repository` `https://github.com/Yantrakar/llmpro`,
+   `description`, `author` `{"name": "Yantrakar"}`, `repository` `https://github.com/sandeepshelke/llmpro`,
    `license` `MIT`. `.claude-plugin/marketplace.json`: one marketplace named `llmpro` listing this plugin
    with `source` `./`. `skills/` is picked up from the plugin root.
 8. `.mcp.json`: `{"mcpServers": {"llmpro": {"type": "stdio", "command": "llmpro", "args": ["mcp"]}}}`.
@@ -94,7 +94,7 @@ From 03 to 07: `gitpro.get()`, `tools.which`, `plugins.base.SetupItem`, `setup.I
     store for every assistant's chats, memories, instructions and skills, kept free of secrets), the
     install (`pipx install llmpro`, and `pipx install "llmpro[git]"` or `pipx install gitpro` for the git
     part), `llmpro setup -n` then `llmpro setup`, the commands with one line each, the MCP server and the
-    Claude Code plugin (`/plugin marketplace add Yantrakar/llmpro`, then `/plugin install
+    Claude Code plugin (`/plugin marketplace add sandeepshelke/llmpro`, then `/plugin install
     llmpro@llmpro`), the push guard with the `chain_to` line, `local_identities`, how gitpro fits (it
     stays a separate tool; llmpro finds it), and uninstall. No machine names, no personal paths.
 16. `templates/AGENTS.md`: `agentspro` already reads `llmpro` (02); add two short points: the `git_*`

@@ -56,7 +56,7 @@ llmpro gives assistants three things.
 
 The plugin brings the skill, the MCP server and a hook in one step.
 
-    /plugin marketplace add Yantrakar/llmpro
+    /plugin marketplace add sandeepshelke/llmpro
     /plugin install llmpro@llmpro
 
 The hook runs before each Bash call. If gitpro is installed and can check commands, llmpro hands the call to `gitpro agent-check`. Otherwise it does nothing and never blocks. If gitpro's own plugin is enabled too, the check runs twice. Keep one of them.
@@ -106,7 +106,7 @@ Chats of any project that gitpro places under the `work` identity go to `local/`
 
 ## How gitpro fits
 
-gitpro is a separate tool that picks the git name, email, SSH key and commit signing for each repo by its remote. It has its own releases. llmpro never imports it: it finds the `gitpro` program, asks what it can do, and runs its commands. If gitpro is missing or older than 0.4, the git features are hidden and the rest works. See https://github.com/Yantrakar/gitpro.
+gitpro is a separate tool that picks the git name, email, SSH key and commit signing for each repo by its remote. It has its own releases. llmpro never imports it: it finds the `gitpro` program, asks what it can do, and runs its commands. If gitpro is missing or older than 0.4, the git features are hidden and the rest works. See https://github.com/sandeepshelke/gitpro.
 
 When gitpro has setup work to do, `llmpro setup` lists it in the same preview and runs `gitpro setup -y --agent none` after your yes. The option `--agent none` stops gitpro from registering a second MCP server and hook.
 

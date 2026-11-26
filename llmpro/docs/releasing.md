@@ -1,7 +1,7 @@
 # Releasing
 
 A release is one run of the Release workflow on `main`, started and followed by
-[releasepro](https://github.com/Yantrakar/releasepro). It reads `releasepro.toml`. The run checks the
+[releasepro](https://github.com/sandeepshelke/releasepro). It reads `releasepro.toml`. The run checks the
 version, runs CI, builds once, then publishes to each channel after a person's yes at that channel's
 gate: the GitHub release (environment `release`), then PyPI (environment `pypi`). No token is stored:
 PyPI trusts this repo's `release.yml` and the `pypi` environment. Spec: `docs/spec/21-releasepro.md`.
@@ -42,9 +42,9 @@ To install a release on a machine: `pipx install llmpro`, or `pipx upgrade llmpr
 
 The `mcp-registry` job runs when the repository variable `PUBLISH_MCP` is `true`. Before turning it on:
 
-1. Add `server.json` (name `io.github.Yantrakar/llmpro`) and the line
-   `<!-- mcp-name: io.github.Yantrakar/llmpro -->` to `README.md`. The registry's GitHub sign-in grants
-   names under the repo's owner, here `io.github.Yantrakar/*`. Today the check and `mcp-registry.yml`
+1. Add `server.json` (name `io.github.sandeepshelke/llmpro`) and the line
+   `<!-- mcp-name: io.github.sandeepshelke/llmpro -->` to `README.md`. The registry's GitHub sign-in grants
+   names under the repo's owner, here `io.github.sandeepshelke/*`. Today the check and `mcp-registry.yml`
    want the version written in `server.json`, a second place; change them to stamp it at build time,
    as gitpro does, so the version stays in `src/llmpro/VERSION` only.
 2. Create the `mcp-registry` environment with a required reviewer.

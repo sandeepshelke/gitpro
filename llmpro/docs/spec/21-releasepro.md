@@ -2,7 +2,7 @@
 
 Round 5 (2026-10-22). llmpro 0.1.0 was released by its own Release workflow: started by hand, with no
 gate before the GitHub release, and the version written in two places (`src/llmpro/__init__.py` and
-`.claude-plugin/plugin.json`). From 0.1.1 on, releasepro (https://github.com/Yantrakar/releasepro) runs
+`.claude-plugin/plugin.json`). From 0.1.1 on, releasepro (https://github.com/sandeepshelke/releasepro) runs
 the release, as it does for gitpro and for itself: a person says yes at each channel's gate, no token is
 stored, and every channel is checked until it lists the version.
 
@@ -33,7 +33,7 @@ stored, and every channel is checked until it lists the version.
    absent from `plugin.json` and `marketplace.json`. This replaces 08, items 7 and 10.
 3. **`tests/smoke_wheel.py`** reads the version from `llmpro/VERSION` in the wheel, and checks the file
    is there.
-4. **`releasepro.toml`**: `[release]` repo `Yantrakar/llmpro`, the version file, branch `main`, workflow
+4. **`releasepro.toml`**: `[release]` repo `sandeepshelke/llmpro`, the version file, branch `main`, workflow
    `release.yml`, preflight `gitpro why`; `[channel.github]` assets `llmpro-{v}-py3-none-any.whl`,
    `llmpro-{v}.tar.gz`, `SHA256SUMS`, `ANNOUNCEMENT.md`; `[channel.pypi]` project `llmpro`; `[notes]`
    changelog and a one-line summary. No MCP Registry channel while `PUBLISH_MCP` is off.

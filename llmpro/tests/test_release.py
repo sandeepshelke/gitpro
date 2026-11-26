@@ -43,7 +43,7 @@ def test_pyproject_reads_the_version_file():
 
 def test_releasepro_toml():
     cfg = tomllib.loads((ROOT / 'releasepro.toml').read_text())
-    assert cfg['release'] == {'repo': 'Yantrakar/llmpro', 'version_file': 'src/llmpro/VERSION',
+    assert cfg['release'] == {'repo': 'sandeepshelke/llmpro', 'version_file': 'src/llmpro/VERSION',
                               'branch': 'main', 'workflow': 'release.yml', 'preflight': ['gitpro why']}
     assert cfg['channel']['github']['assets'] == [
         'llmpro-{v}-py3-none-any.whl', 'llmpro-{v}.tar.gz', 'SHA256SUMS', 'ANNOUNCEMENT.md']
