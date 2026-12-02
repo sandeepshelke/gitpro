@@ -291,7 +291,7 @@ def test_preflight_stops_before_any_question_or_write(world, capsys, case):
 def test_release_version_is_the_one_in_the_version_file():
     cfg = rcfg.load(ROOT / rcfg.FILE)
     text = (ROOT / "src/releasepro/VERSION").read_text(encoding="utf-8").split()[0]
-    assert rcfg.version(cfg) == text and re.search(r'pattern = .\\A\(\?P<version>', (ROOT / "pyproject.toml").read_text())
+    assert rcfg.version(cfg) == text and re.search(r'pattern = .\\A\(\?P<version>', (ROOT.parent / "pyproject.toml").read_text())
 
 
 def test_no_at_the_start_starts_nothing(world, capsys):

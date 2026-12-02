@@ -32,6 +32,11 @@ Documentation = "https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md
 Issues = "https://github.com/sandeepshelke/gitpro/issues"
 "VS Code extension" = "https://marketplace.visualstudio.com/items?itemName=yantrakar.gitpro"
 
+[project.entry-points."llmpro.plugins"]
+memory = "llmpro.plugins.memory:plugin"
+secrets = "llmpro.plugins.secrets:plugin"
+git = "llmpro.plugins.git:plugin"
+
 [project.scripts]
 gitpro = "gitpro.hot:main"
 llmpro = "llmpro.cli:main"

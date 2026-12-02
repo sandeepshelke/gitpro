@@ -62,9 +62,10 @@ def test_envelope():
 
 
 def test_the_old_command_is_gone():
-    text = (SRC.parent.parent / 'pyproject.toml').read_text()
+    text = (SRC.parent.parent.parent / 'pyproject.toml').read_text()
     scripts = text.split('[project.scripts]')[1].split('\n[')[0]
-    assert [line.split('=')[0].strip() for line in scripts.strip().splitlines()] == ['llmpro']
+    names = [line.split('=')[0].strip() for line in scripts.strip().splitlines()]
+    assert 'llmpro' in names and 'agentspro' not in names
     assert not hasattr(cli, 'alias_main')
 
 

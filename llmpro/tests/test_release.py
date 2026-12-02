@@ -29,14 +29,14 @@ def test_the_version_file():
 
 def test_the_version_is_written_once():
     v = re.escape(version())
-    files = [ROOT / 'pyproject.toml', ROOT / 'releasepro.toml', *(ROOT / '.claude-plugin').iterdir(),
+    files = [ROOT.parent / 'pyproject.toml', ROOT / 'releasepro.toml', *(ROOT / '.claude-plugin').iterdir(),
              *(p for p in (ROOT / 'src').rglob('*') if p.is_file() and p != VERSION_FILE
                and '__pycache__' not in p.parts)]
     assert [p for p in files if re.search(rf'(?<![\d.]){v}(?![\d.])', p.read_text(errors='replace'))] == []
 
 
 def test_pyproject_reads_the_version_file():
-    hatch = tomllib.loads((ROOT / 'pyproject.toml').read_text())['tool']['hatch']['version']
+    hatch = tomllib.loads((ROOT.parent / 'pyproject.toml').read_text())['tool']['hatch']['version']
     assert hatch['path'] == 'src/llmpro/VERSION'
     assert re.match(hatch['pattern'], VERSION_FILE.read_text())['version'] == version()
 
