@@ -60,7 +60,7 @@ async function setupLauncher(api: Api): Promise<void> {
       assert.ok(api.caps.has("setup"));
       await launch("gitpro.setup");
       api.ui.info = async (_msg, ...choices) => {
-        assert.deepEqual(choices, ["Set Up", "Create with Discovery", "Create from Example"]);
+        assert.deepEqual(choices, ["Set Up"]); // 0.5.0 took init --discover and init away
         return "Set Up";
       };
       await launch("gitpro.openConfig");

@@ -61,7 +61,7 @@
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "Linux, macOS",
       "softwareVersion": "0.0.0",
-      "softwareRequirements": "Git 2.36 or newer, Python 3.9 or newer, OpenSSH",
+      "softwareRequirements": "Git 2.36 or newer, Python 3.11 or newer, OpenSSH",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "NOK"},
@@ -354,7 +354,7 @@
 <p class="prose">Coding agents run <code>git commit</code>, <code>git push</code> and <code>gh pr create</code> on their own. gitpro checks each of those calls before it runs. When the identity is wrong, the call is denied with a reason, and the agent has to ask you.</p>
 <ul class="proof">
 <li><span class="tag tag-accent">HOOK</span><p>A Claude Code PreToolUse hook, from <code>gitpro setup</code> or the plugin. It only denies; it never grants anything.</p></li>
-<li><span class="tag">MCP</span><p>A read-only MCP server, <code>gitpro mcp</code> or <code>uvx gitpro mcp</code>, so an agent can ask which identity a repository uses and why, and whether a commit would be blocked. Tools include <code>why</code>, <code>setup</code>, <code>scan</code>, <code>audit</code>, <code>env</code> and <code>report</code>. It is listed in the official MCP Registry as <code>io.github.sandeepshelke/gitpro</code>.</p></li>
+<li><span class="tag">MCP</span><p>A read-only MCP server, <code>gitpro mcp</code> or <code>uvx gitpro mcp</code>, so an agent can ask which identity a repository uses and why, and whether a commit would be blocked. Its tools are <code>why</code>, <code>setup</code>, <code>scan</code>, <code>audit</code>, <code>env</code> and <code>report</code>. It is listed in the official MCP Registry as <code>io.github.sandeepshelke/gitpro</code>.</p></li>
 <li><span class="tag">APPROVAL</span><p>Agents can read the answers, and the fix commands wait for your approval.</p></li>
 <li><span class="tag">AUDIT</span><p><code>gitpro audit</code> finds commits made as the wrong identity or by an agent; <code>--fix</code> fixes the unpushed ones.</p></li>
 <li><span class="tag">LLMS.TXT</span><p>Agents can read <a href="/llms.txt">gitpro.dev/llms.txt</a> for the commands, the MCP tools and the docs in plain text.</p></li>
@@ -431,7 +431,7 @@
 <div class="wrap split">
 <div class="split-text">
 <h2 id="start-h">Set up in a few minutes</h2>
-<p class="prose">Linux or macOS, Git 2.36 or newer, Python 3.9 or newer and OpenSSH.</p>
+<p class="prose">Linux or macOS, Git 2.36 or newer, Python 3.11 or newer and OpenSSH.</p>
 <ol class="steps">
 <li><div><strong>Install pipx if you don't have it.</strong> <code>brew install pipx</code> on macOS, <code>sudo apt install pipx</code> on Ubuntu.</div></li>
 <li><div><strong>Answer a few questions, then say yes once.</strong> <code>gitpro setup</code> offers to look through your repos to find your identities, shows everything it will set up, and applies it after one yes. It never changes your repos.</div></li>
@@ -599,6 +599,7 @@
 <div>
 <p class="label-h">Shipped</p>
 <ol class="log">
+<li><span class="tag">0.5.0 · 2026-12-02</span><p>One package: installing gitpro also installs <code>llmpro</code> and <code>releasepro</code>. Python 3.11 or newer. The commands, flags and MCP tools deprecated in 0.4.0 are removed; <code>unpin</code>, <code>lost</code>, <code>check</code>, <code>apply</code> and <code>audit --rewrite</code> stay as aliases, and the others name what to use instead.</p></li>
 <li><span class="tag">0.4.6 · 2026-11-06</span><p><code>setup -n</code> reports each agent's hook and MCP server and updates outdated gitpro skill copies, <code>why</code> gives the Git guard's verdict, <code>scan --fix --json</code> only previews without <code>-y</code>, and <code>setup</code> and <code>mcp install</code> register the MCP server for Copilot CLI.</p></li>
 <li><span class="tag">0.4.5 · 2026-10-22</span><p>The short release announcement is plain text, and the release workflow names the releasepro version in one place.</p></li>
 <li><span class="tag">0.4.4 · 2026-10-22</span><p>Releases are run by <a href="https://github.com/sandeepshelke/releasepro" rel="noopener">releasepro</a>, with a person's yes at each channel's gate. Each GitHub release carries its changelog section and a draft announcement.</p></li>
@@ -693,7 +694,7 @@
 </details>
 <details>
 <summary>Which systems does it run on?</summary>
-<p>Linux and macOS, with Git 2.36 or newer, Python 3.9 or newer and OpenSSH.</p>
+<p>Linux and macOS, with Git 2.36 or newer, Python 3.11 or newer and OpenSSH.</p>
 </details>
 </div>
 </div>

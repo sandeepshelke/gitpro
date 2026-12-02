@@ -5,7 +5,7 @@
 Reference: [configuration](#configuration), [commands](#commands),
 [daily use](#daily-use), [SSH keys](#keys), [teams and CI](#teams),
 [troubleshooting](#troubleshooting), [development](#development). Commands
-replaced in 0.4.0 are in [Deprecated in 0.4.0, removed in 0.5.0](#deprecated-in-040-removed-in-050).
+removed in 0.5.0 are in [Removed in 0.5.0](#removed-in-050).
 
 Every repo gets the right git name, email, SSH key and commit signature, chosen
 by the repo's **remote URL**. Your identities live in one TOML file, which `gitpro setup` writes.
@@ -35,7 +35,7 @@ pipx install gitpro
 
 ## Install
 
-Requires Linux or macOS, **git 2.36+**, Python 3.9+ and OpenSSH.
+Requires Linux or macOS, **git 2.36+**, Python 3.11+ and OpenSSH.
 
 ```sh
 pipx install gitpro
@@ -267,6 +267,7 @@ Under "more" in `--help`:
 | `report [--crash\|--denial\|--security]` | A redacted draft of a bug report, opened as a prefilled GitHub issue form only when you say yes. |
 | `team` | Does this machine meet each identity's team policy? |
 | `policy show [PATH]`, `policy lint FILE` | Show the policy rules for a repo; validate a policy file. |
+| `check --repo DIR`, `check --policy FILE [--range A..B]` | Check this machine, or the commits of a pull request, against a [team policy](#teams). |
 | `keys` | List each SSH key, its public key and where to register it. `--health` checks them; `--upload --online` registers them. |
 | `auth` | Run `ssh -T` for every host and alias and show which login each one gets (online). |
 | `forge repos`, `forge forks`, `forge email`, `forge similar` | Read-only views of your GitHub/GitLab accounts through `gh`/`glab` (online). |
@@ -274,8 +275,9 @@ Under "more" in `--help`:
 
 A few commands are hidden because hooks, agents and the editor call them, not
 you: `agent-check`, `guard check`, `mcp` (the MCP server), `agent uninstall`
-and `mcp uninstall`. Commands that were replaced in 0.4.0 are hidden too; see
-[Deprecated in 0.4.0, removed in 0.5.0](#deprecated-in-040-removed-in-050).
+and `mcp uninstall`. A few old names still work as aliases, and the other
+removed commands exit 2 and name the replacement; see
+[Removed in 0.5.0](#removed-in-050).
 
 The same flags mean the same thing in every command:
 
@@ -289,9 +291,8 @@ The same flags mean the same thing in every command:
 | `-c PATH` | The config file. |
 
 On a terminal, a command that changes something shows the change and asks
-once. In 0.4.0 this is how `setup` works. `pin`, `scan --fix` and
-`audit --fix` keep their 0.3 behavior in 0.4.x: without `-y` they show a
-preview. `-n` (`--dry-run`) asks for that preview by name: it shows the same
+once. This is how `setup` and `uninstall` work. `pin`, `scan --fix` and
+`audit --fix` show a preview without `-y`. `-n` (`--dry-run`) asks for that preview by name: it shows the same
 thing, changes nothing and exits as the command would without `-y`.
 `-n -y` is refused. After 0.4.5, `scan --fix --json` without `-y` only previews, as
 `-n` does, and prints the preview as JSON with `"dry_run": true` and no `removed`;
@@ -489,7 +490,8 @@ For a commented template instead of the questions, see
   would write and changes nothing, as without `-y`; `-n -y` is refused.
 - **`clone URL [DIR]`**: see [clone](#clone-the-right-identity-from-the-first-commit).
 - **`audit [PATH]`**: see [audit](#audit-commits-made-as-the-wrong-identity-or-by-an-agent).
-  `audit --fix` rewrites the unpushed commits (it was `audit --rewrite`).
+  `audit --fix` rewrites the unpushed commits. The old name `--rewrite` still
+  works as an alias.
 - **`env [PATH]`**: see [env](#env-the-right-token-for-gh-and-glab).
 - **`uninstall`**: removes what gitpro wrote. See [Undo everything](#undo-everything).
 
@@ -631,22 +633,10 @@ For pushes, the guard checks the actual destination URL Git gives the hook,
 including `remote.<name>.pushurl` and URL rewrites, rather than the fetch URL.
 Commit identity selection still uses the configured fetch URLs.
 
-`gitpro guard install` without `--repo` is deprecated; `gitpro setup` installs
-the same files. In 0.3.4 it printed:
-
-```text
-$ gitpro guard install -y
-  create  ~/.config/gitpro/hooks/pre-commit
-  create  ~/.config/gitpro/hooks/pre-push
-  create  ~/.config/gitpro/hooks/commit-msg
-  create  ~/.config/gitpro/hooks/applypatch-msg … (17 pass-through hooks)
-  create  ~/.config/gitpro/hooks/README
-  create  ~/.gitconfig-gitpro-guard
-  update  ~/.gitconfig-identities        (+ include ~/.gitconfig-gitpro-guard)
-✓ guard installed; test it: gitpro guard test
-↩ undo: gitpro guard uninstall   (or: sh ~/.local/state/gitpro/guard-undo-20261002-092448.sh)
-→ 'gitpro apply' keeps these hooks; gitpro guard uninstall removes them (or set [guard] hooks = true to make the TOML the source of truth)
-```
+`gitpro setup` installs the global hooks in `~/.config/gitpro/hooks` and
+includes `~/.gitconfig-gitpro-guard` from `~/.gitconfig-identities`.
+`gitpro guard install` without `--repo` was removed in 0.5.0.
+`gitpro guard uninstall` removes the global hooks.
 
 A blocked commit looks like this:
 
@@ -781,8 +771,8 @@ override whose removal would leave the repo with no identity.
 
 To keep a repo's current identity instead, add a gitpro identity for it before
 fixing: `gitpro setup --add PATH` learns it from the repos under `PATH` and
-shows it before saving. (Before 0.4.2 that hint named `scan --suggest`, which
-printed `[[identity]]` blocks; `scan --suggest` is deprecated.) An identity
+shows it before saving. (`scan --suggest`, which printed `[[identity]]`
+blocks, was removed in 0.5.0.) An identity
 applies to every repo of its owners.
 
 `scan` also reports a repo whose remotes match two identities (`ambiguous`;
@@ -815,7 +805,7 @@ refused rather than writing through them.
 If adding the include fails, rollback restores the old pin's exact bytes and
 permissions.
 
-`gitpro pin --remove` removes the pin. In VS Code, "Set up devcontainer pin"
+`gitpro pin --remove` removes the pin (`gitpro unpin` is an alias). In VS Code, "Set up devcontainer pin"
 makes the container do this on every start; see
 [devcontainer](#devcontainer-keep-the-identity-in-a-container).
 
@@ -856,10 +846,10 @@ gone, stashes, dirty trees, repos with no remote, diverged duplicate clones
 and (with `-v`) stale and empty repos. They are shown after scan's sections.
 With `--json`, scan has a `lost` object. It never deletes anything and never
 prints a command that would. `--lost` with `--fix` is refused (exit 2): lost
-work needs a person. With `--lost`, scan exits 1 when it finds lost work, as
-`gitpro lost` did. The deprecated `gitpro lost` also has `--online`, which
-asks GitHub/GitLab via `gh`/`glab` whether each remote still exists, and
-`--only`, `--repo` and `--stale-days`.
+work needs a person. With `--lost`, scan exits 1 when it finds lost work.
+`gitpro lost` is an alias of `gitpro scan --lost`. Its `--online`, `--only`
+and `--stale-days` were removed in 0.5.0: `scan --lost` does not ask
+GitHub or GitLab whether a remote still exists.
 
 The lost sections look like this:
 
@@ -875,29 +865,18 @@ stashes (1 in 1 repo)
   ~/work/github.com/employer-org/app  stash@{0} 2026-09-30  WIP on master: c2991c7 Add retry to API client
 dirty (1 repo)
   ~/src/dotfiles  1 modified, 0 untracked
-remote gone: run with --online to check remotes via gh/glab
 
 5 items in 2 repos
 ```
 
 It exits 1 when it found something, so you can run it before wiping or
-moving a machine. `gitpro scan --repo PATH --lost` checks one repo. With the
-deprecated `gitpro lost --online`, the first line says what is sent:
-
-```text
-$ gitpro lost --online
-online: asking github.com via gh (account janedoe, janedoe-employer) whether 2 repos exist; sends owner/repo names only
-```
-
-If an account is not logged in, `lost --online` warns, marks those repos unknown and
-carries on.
+moving a machine. `gitpro scan --repo PATH --lost` checks one repo.
 
 `scan --lost` is read-only and stays offline: git runs with `protocol.allow=never`
 and without lazy fetches, so it never downloads objects of a partial clone
 (on git older than 2.44 such a branch shows "could not compare"). It runs no
 Git LFS filters while it checks for changes, but other clean filters
-configured in a repo can still run. The deprecated `gitpro lost --offline` stays offline
-even when `[forge] online = true`.
+configured in a repo can still run.
 
 "Unpushed" means not reachable from your remote-tracking refs
 (`refs/remotes/*`) as of your last fetch. Run `git fetch` first for a fresh
@@ -930,7 +909,7 @@ checked. `forge similar` searches GitHub only.
 ## Keys
 
 `gitpro keys` lists each key, its public key and the accounts to register it
-with. `gitpro setup` creates the missing keys (`keys --generate` is deprecated). `gitpro keys --health` checks each key: type and size, passphrase, file
+with. `gitpro setup` creates the missing keys (`keys --generate` was removed in 0.5.0). `gitpro keys --health` checks each key: type and size, passphrase, file
 modes, ssh-agent (a passphrase key that is not loaded will prompt on
 every push), and (with `--online`) whether it is registered on the right
 account via `gh`/`glab`.
@@ -985,8 +964,8 @@ the agent runs `git commit`, `git push`, `gh pr create` and similar,
 the call with a reason that asks the agent to check with you. It never grants
 anything. `[agents] hook = "warn"` only prints a warning. Cursor and Gemini
 adapters are experimental, and setup installs them only when you name them with
-`--agent`. `agent install` and `agent status` are deprecated; `agent uninstall`
-(hidden) removes the hook.
+`--agent`. `agent uninstall` (hidden) removes the hook. `agent install` and
+`agent status` were removed in 0.5.0.
 
 When the agent tries to commit as the wrong person, Claude Code shows it this
 reason and the agent stops to ask you:
@@ -1004,8 +983,6 @@ including `--continue`, `gh pr create` and the like; `--abort`, `--skip`,
 `--quit`, dry runs and `--help` pass. Repo aliases are looked up read-only
 and `!` shell aliases are never run. When the command's directory is not
 known (`cd "$DIR"`), the hook judges the nearest directory it can know.
-`gitpro agent install --scope project` (deprecated) puts the hook in
-`<repo>/.claude/settings.local.json` instead of your user settings.
 
 The plugin's hook runs `gitpro` from a plain `sh`, so gitpro must be on the
 `PATH` that `sh` sees (pipx puts it in `~/.local/bin`). Without it, the hook
@@ -1013,7 +990,7 @@ does nothing.
 
 ### MCP server
 
-`gitpro mcp` is a stdio MCP server with read-only tools by default (every default tool is read-only). Its tools
+`gitpro mcp` is a stdio MCP server. Every tool is read-only. Its tools
 have the names of the commands and return the same JSON as the matching
 `--json` command. A `fix` field is a command to show you, not to run.
 
@@ -1031,16 +1008,11 @@ installing the gitpro plugin. `gitpro mcp uninstall` (hidden) removes the
 registration. Project-level `.mcp.json` is a team file: gitpro prints what to
 add and does not edit it unasked.
 
-Deprecated tools stay in the tool list in 0.4.x and are removed in 0.5.0
-(`apply_change`, `recover_change` and `run_operation` are listed only with
-`--allow-execution`, as before); see
-[Deprecated in 0.4.0, removed in 0.5.0](#deprecated-in-040-removed-in-050) for
-each tool and its replacement.
+The tools deprecated in 0.4.0 were removed in 0.5.0; see
+[Removed in 0.5.0](#removed-in-050) for each tool and its replacement.
 
 `gitpro mcp --log FILE` records every request and response (mode 0600) when
-you need to see what the assistant asked. The tools of the deprecated agent
-operation protocol are described in
-[agent workflows](agent-workflows.md#deprecated-the-operation-protocol).
+you need to see what the assistant asked.
 
 ### env for agents
 
@@ -1051,41 +1023,24 @@ command that fetches the token, never the token.
 
 ### devcontainer: keep the identity in a container
 
-Containers do not see the host's gitpro files. In VS Code, "Set up devcontainer pin"
-writes the entry for you. The command `gitpro devcontainer` (deprecated) prints the `initializeCommand` entry that runs `gitpro pin` on the host
-before every container start (and does nothing on hosts without gitpro).
-`devcontainer.json` is shared with your team, so gitpro only prints it;
-`--write` edits it with a backup and undo. `gitpro devcontainer status`
-shows the pin state.
-
-```text
-$ gitpro devcontainer
-~/work/github.com/employer-org/app/.devcontainer/devcontainer.json  (not committed: only on this machine)
-add this key:
-  "initializeCommand": "command true || exit 0\n# runs 'gitpro pin' on hosts that have gitpro, else nothing (line 1 stops Windows cmd)\ncommand -v gitpro >/dev/null 2>&1 || exit 0\nIFS= read -r dir <<'GITPRO_PATH'; gitpro pin -y \"$dir\" || true; exit 0\n${localWorkspaceFolder}\nGITPRO_PATH"
-→ gitpro does not edit it by default; to add it: gitpro devcontainer --write ~/work/github.com/employer-org/app
-→ in the container, 'gitpro which' shows the pinned identity; signing and ssh keys are not pinned (see 'gitpro pin')
-· initializeCommand runs on the host before the container starts. On Linux, macOS and WSL this line runs gitpro pin when gitpro is installed and does nothing otherwise; on Windows (cmd.exe) its first line exits 0, so a colleague without gitpro is not affected and the container still starts (the build log then shows "'command' is not recognized as an internal or external command", which is harmless).
-```
+Containers do not see the host's gitpro files. In VS Code, "Set up devcontainer
+pin" adds an `initializeCommand` to `devcontainer.json` that runs `gitpro pin`
+on the host before every container start, and does nothing on hosts without
+gitpro. The file is shared with your team, so it shows the line and offers
+Copy or Write. Write changes only that key, asks again for a committed file,
+and refuses a file with comments. The command `gitpro devcontainer` was
+removed in 0.5.0.
 
 The entry is one multi-line string, not an array: the Dev Containers CLI runs
 a string through `/bin/sh -c` (or `cmd /c` on Windows), and the array form
 fails to start on Windows. The workspace path is read on its own line, so a
-path with unusual characters cannot run commands. If your file already has an
-`initializeCommand`, `--write` keeps it and runs it alongside `gitpro pin`
-(in parallel), and says so. `--write` refuses a file with comments (they
-would be lost), shows a diff, keeps a backup and prints the undo command.
+path with unusual characters cannot run commands. On Windows (`cmd.exe`) its
+first line exits 0, so a colleague without gitpro is not affected. That is
+reasoned from how `cmd.exe` and the Dev Containers CLI work. It has not been
+tested on a Windows machine.
 
-The Windows behaviour above is reasoned from how `cmd.exe` and the Dev
-Containers CLI work. It has not been tested on a Windows machine.
-
-```text
-$ gitpro devcontainer status
-~/work/github.com/employer-org/app
-  devcontainer.json  none (gitpro devcontainer prints the line once the repo has one)
-  pin                not pinned → gitpro pin ~/work/github.com/employer-org/app
-  inside container   no
-```
+In the container, `gitpro why` shows the pinned identity. Signing and SSH keys
+are not pinned (see [Dev containers](#dev-containers)).
 
 ### audit: commits made as the wrong identity or by an agent
 
@@ -1112,9 +1067,9 @@ agent commits (1)
   c2991c7  2026-09-30  jane@personal.dev Add retry to API client      Co-Authored-By: Claude <noreply@anthropic.com>
 ```
 
-`gitpro audit --fix` (the deprecated name is `--rewrite`) shows the plan, asks
-(unless you pass `-y`), and leaves an undo script. The reflog message it writes
-still says `gitpro audit --rewrite` until 0.5.0. In another repo:
+`gitpro audit --fix` shows the plan, asks (unless you pass `-y`), and leaves
+an undo script. The reflog message it writes is `gitpro audit --fix`. In
+another repo:
 
 ```text
 $ gitpro audit --fix -y
@@ -1123,7 +1078,7 @@ $ gitpro audit --fix -y
   48dd877  Initial commit                   author, committer jane@personal.dev → jane.doe@employer.com
   50df5d1  Add CLI flags                    author, committer jane@personal.dev → jane.doe@employer.com
   a473d40  Fix docs link                    author, committer jane@personal.dev → jane.doe@employer.com
-  then: git -C ~/work/github.com/employer-org/tools update-ref -m 'gitpro audit --rewrite' refs/heads/main <new tip> a473d402465f
+  then: git -C ~/work/github.com/employer-org/tools update-ref -m 'gitpro audit --fix' refs/heads/main <new tip> a473d402465f
 ✓ rewrote 3 commits (3 new shas: 3 fixed, 0 descendants re-parented)
 ↩ undo: sh ~/.local/state/gitpro/audit-undo-20261002-093136.sh
 ```
@@ -1171,8 +1126,8 @@ owner, whether commits must be signed, and trailer rules. Point an identity's
 - `gitpro team` is the one-screen summary. It ends with the
   `gitpro check --policy …` command that shows the details.
 
-Plain `gitpro check` (deprecated; use `gitpro setup -n`) only says whether
-`gitpro apply` would change anything, and never looks at policies.
+Plain `gitpro check`, without `--repo`, `--policy` or `--range`, runs
+`gitpro setup -n` and never looks at policies.
 
 ### The policy file
 
@@ -1235,8 +1190,8 @@ policy Employer engineering (~/work/gitpro-policy.toml) for work-github
 1 problem
 ```
 
-Plain `gitpro check` (deprecated) in the same repo still prints `up to date: nothing to
-change`, because `apply` has nothing to do. `gitpro why` shows the policy problems too:
+Plain `gitpro check` runs `gitpro setup -n`, which does not look at policies.
+`gitpro why` shows the policy problems too:
 
 ```text
 $ gitpro why
@@ -1458,7 +1413,7 @@ when it ran, and has its own command:
 | per-repo guard (`guard install --repo DIR`) | `gitpro guard uninstall --repo DIR` |
 | agent hook (`setup --agent`) | `gitpro agent uninstall` (same `--agent`/`--scope`) |
 | MCP registration (`setup --agent`) | `gitpro mcp uninstall` (same `--agent`/`--scope`) |
-| `devcontainer --write` (deprecated) | the `↩ undo:` script it printed, or remove the `initializeCommand` key |
+| "Set up devcontainer pin" (VS Code) | remove the `initializeCommand` key, or `git checkout` the file |
 | `pin` | `gitpro pin --remove` in each pinned repo |
 | `scan --fix` | the `↩ undo:` script it printed |
 | `audit --fix` | the `↩ undo:` script it printed (it moves the branch back) |
@@ -1498,7 +1453,7 @@ $ gitpro --version --json
   "python": "3.12.3",
   "capabilities": [
     "agent-check",
-    "agent.install",
+    "audit",
     …
     "why.config"
   ]
@@ -1508,15 +1463,80 @@ $ gitpro --version --json
 Tools (the VS Code extension, the skill) look for a capability instead of
 comparing version numbers.
 
-## Deprecated in 0.4.0, removed in 0.5.0
+## Removed in 0.5.0
 
-0.4.0 reduces gitpro to the commands above. The commands, flags and MCP tools
-below still work in 0.4.x and are removed in 0.5.0. Use the replacement.
+0.4.0 deprecated the commands, flags and MCP tools below, and 0.5.0 removed
+them. A few old names stay as aliases. The others exit 2 and print what to use
+instead, for example:
+
+```text
+$ gitpro plan
+✗ gitpro plan was removed in 0.5.0; use: gitpro setup -n
+```
+
+With `--json` the same message is the `error` of the JSON object.
+
+### Aliases
+
+| you type | gitpro runs | note |
+|---|---|---|
+| `unpin` | `pin --remove` | |
+| `lost` | `scan --lost` | `--offline` is dropped |
+| `check` | `setup -n` | only without `--repo`, `--policy` and `--range` (in 0.4 it ran `apply` in check mode); with them, `check` checks a [team policy](#teams) |
+| `apply` | `setup -n`, or `setup` with `-y` | |
+| `audit --rewrite` | `audit --fix` | |
+
+`apply` without `-y` only previews now. `apply -y` runs `gitpro setup -y`,
+which also installs the guard and the agent hook; see
+[Upgrading from 0.3](#upgrading-from-03).
+
+### Commands and flags
+
+| removed | use | note |
+|---|---|---|
+| `init` | `gitpro setup` | |
+| `discover` | `gitpro setup PATH` | |
+| `plan` | `gitpro setup -n` | |
+| `doctor` | `gitpro setup -n` and `gitpro why` | |
+| `which` | `gitpro why --json` | its `settings` field |
+| `devcontainer` | VS Code: "Set up devcontainer pin" | |
+| `agent`, `agent status` | `gitpro setup -n` | |
+| `agent install`, `mcp install` | `gitpro setup --agent NAME` | |
+| `keys --generate` | `gitpro setup` | `keys` itself stays |
+| `keys --no-passphrase` | `gitpro setup --no-passphrase` | |
+| `lost --only`, `lost --online`, `lost --stale-days` | `gitpro scan --lost` | |
+| `scan --suggest` | `gitpro setup --add PATH` | |
+| `setup --write` | `gitpro setup` | it was already a no-op |
+| `guard install` without `--repo` | `gitpro setup` | `guard install --repo` stays |
+| `preflight`, `run`, `operation-status`, `operation-reconcile`, `change` | nothing | |
+
+`agent uninstall`, `mcp uninstall`, `guard install --repo`, `guard uninstall`,
+`guard status`, `guard test` and `keys` stay. The last row is the agent
+operation protocol. Nothing replaces it, because nothing used it.
+
+### MCP tools
+
+| removed | use |
+|---|---|
+| `which_identity` | `why` (its `settings`) |
+| `check_commit` | `why` with `committer_email`, `author_email` and `message` (its `commit`) |
+| `identities` | `setup` (its state) |
+| `lost` | `scan` with `lost: true` |
+| `env_for` | `env` (same output) |
+| `draft_report` | `report` (same draft) |
+| `preflight`, `operation_status`, `reconcile_operation`, `propose_change`, `change_status`, `apply_change`, `recover_change`, `run_operation` | nothing |
+
+`gitpro mcp --allow-execution` and `--approval-policy` are still accepted, so
+an old MCP registration starts, but they do nothing.
+
+`gitpro --version --json` no longer lists the capabilities of the removed
+commands, such as `doctor`, `which.json` and `run.v1`. It still lists
+`deprecations.v1`.
 
 ### Upgrading from 0.3
 
 Two things change on a machine that already runs 0.3, even if you never type a
-deprecated command.
+removed command.
 
 **The commit guard judges more.** Hooks that 0.3 installed call the new gitpro,
 so they follow the new rules at once; your config does not change. A commit in
@@ -1554,85 +1574,12 @@ the machine (`~/.claude` exists or `claude` is on the `PATH`) it also installs
 its hook and the MCP server. `--agent NAME` picks other agents; `--agent none`
 skips them. So:
 
-- `gitpro apply -y` becomes `gitpro setup -y`, which changes more than `apply`
+- `gitpro apply -y` runs `gitpro setup -y`, which changes more than `apply`
   did. To keep the guard and the agent parts off, set `[guard] hooks = false`
   and pass `--agent none`.
 - `gitpro check` and `gitpro plan` become `gitpro setup -n`, which also counts
   the guard and the hook as work to do. On a machine where `check` exited 0,
   `setup -n` exits 1 until they are installed.
-
-### Commands and flags
-
-| deprecated | use | note |
-|---|---|---|
-| `init` | `gitpro setup` | |
-| `discover` | `gitpro setup PATH` | |
-| `plan` | `gitpro setup -n` | `setup -n` also lists the commit guard, the Claude Code hook and the MCP server. See [Upgrading from 0.3](#upgrading-from-03). |
-| `apply` | `gitpro setup -y` | Not a drop-in: `setup` also installs the commit guard (`[guard] hooks = false` keeps it off) and, when Claude Code is on the machine, its hook and the MCP server (`--agent none` skips them). See [Upgrading from 0.3](#upgrading-from-03). |
-| `check` | `gitpro setup -n` | Exit 1 when something is to do. Plain `check` is `apply` in check mode. `setup -n` also counts the guard and the hook, so it exits 1 where `check` exited 0 until they are installed. `check --repo`, `--policy` and `--range` check a [team policy](#teams); this row names no replacement for them. |
-| `doctor` | `gitpro setup -n` and `gitpro why` | |
-| `which` | `gitpro why --json` | its `settings` field |
-| `lost` | `gitpro scan --lost` | |
-| `unpin` | `gitpro pin --remove` | |
-| `devcontainer` | VS Code: "Set up devcontainer pin" | |
-| `keys --generate` | `gitpro setup` | `keys` itself stays |
-| `guard install` without `--repo` | `gitpro setup` | `guard install --repo`, `guard uninstall`, `guard status` and `guard test` stay |
-| `agent install`, `agent status` | `gitpro setup --agent NAME`, `gitpro setup -n` | `agent uninstall` stays (hidden) |
-| `mcp install` | `gitpro setup --agent NAME` | `mcp uninstall` stays (hidden) |
-| `scan --suggest` | `gitpro setup --add PATH` | |
-| `audit --rewrite` | `gitpro audit --fix` | |
-| `setup --write` | `gitpro setup` | already a no-op |
-| `preflight`, `run`, `operation-status`, `operation-reconcile`, `change …` | none | nothing uses them |
-
-The last row is the agent operation protocol: `preflight`, `run`,
-`operation-status`, `operation-reconcile`, `change propose`, `change approve`,
-`change apply`, `change status` and `change recover`. No replacement is
-planned because nothing used it. The documentation of the protocol is kept in
-[agent workflows](agent-workflows.md#deprecated-the-operation-protocol) until it is removed.
-
-### MCP tools
-
-| deprecated | use |
-|---|---|
-| `which_identity` | `why` (its `settings`) |
-| `check_commit` | `why` with `committer_email`, `author_email` and `message` (its `commit`) |
-| `identities` | `setup` (its state) |
-| `lost` | `scan` with `lost: true` |
-| `env_for` | `env` (same output) |
-| `draft_report` | `report` (same draft) |
-| `preflight`, `operation_status`, `reconcile_operation`, `propose_change`, `change_status`, `apply_change`, `recover_change`, `run_operation` | none |
-
-`setup`, `env` and `report` are new tools. `env` is the same as `env_for` and
-`report` is the same as `draft_report`.
-
-### How a deprecated command behaves in 0.4.x
-
-- It does what it did in 0.3.4: same output, same files, same exit codes.
-- It is hidden from `gitpro --help` and from shell completion.
-- It prints one line on stderr before it runs, for example
-  `⚠ gitpro apply is deprecated and will be removed in 0.5.0; use: gitpro setup -y`.
-  For a command with no replacement the line ends
-  `…removed in 0.5.0; nothing replaces it`.
-- With `--json` nothing goes to stderr. The JSON object gains
-  `"deprecated": {"removed_in": "0.5.0", "use": "gitpro setup -y"}`; `use` is
-  `null` when nothing replaces it.
-- `GITPRO_NO_DEPRECATION=1` turns off both the line and the field.
-- A deprecated MCP tool stays in the tool list (`apply_change`,
-  `recover_change` and `run_operation` only with `--allow-execution`, as
-  before). Its description starts with
-  `Deprecated, removed in 0.5.0; use <tool>.` and its result has the
-  `deprecated` field.
-- `gitpro --version --json` lists the capability `deprecations.v1`, so a
-  client can tell that it is there. Other capabilities stay announced in 0.4.x.
-
-An 0.3 VS Code extension keeps working with gitpro 0.4.x.
-
-### What happens in 0.5.0
-
-The deprecated commands, flags and tools are removed. Proposed, not decided:
-keep `unpin`, `lost`, `audit --rewrite`, `check` and `apply` as aliases of
-their replacements, and make the other removed names exit 2 with a line such
-as `gitpro plan was removed in 0.5.0; use: gitpro setup -n`.
 
 ## Troubleshooting
 
@@ -1659,7 +1606,7 @@ as `gitpro plan was removed in 0.5.0; use: gitpro setup -n`.
 - **`scan --lost` or `audit` says a pushed commit is unpushed**: both go by your
   remote-tracking refs as of the last fetch. Run `git fetch` and try again.
 - **`gitpro check` passes but `gitpro why` shows a policy problem**: plain
-  `check` (deprecated) only asks whether `apply` would change anything. Use
+  `check` runs `setup -n`, which does not look at policies. Use
   `gitpro check --repo .` for the policy.
 - **CI ignores the policy change in my pull request**: in `--range` mode the
   policy is read from the base commit. Your change takes effect once it is
@@ -1771,13 +1718,13 @@ The shared `home` fixture also starts in its isolated home and sets a Git
 discovery ceiling, so scratch directories inside a checkout cannot accidentally
 install project settings into that checkout.
 The wheel smoke runs the extracted distribution outside the checkout with a
-disposable home. It exercises default approval refusal, operator-scoped apply,
-idempotent replay, undo and MCP execution gates without network access or live
+disposable home. It checks the capabilities, a removed command, `setup -n`,
+`setup -y` and the MCP tool list, without network access or live
 configuration changes. CI runs it on the Python/Linux/macOS matrix and retains
 wheel/VSIX artifacts; uploading an artifact does not publish a release.
 The provider smoke sets up identities for GitHub, GitLab, Bitbucket, Azure DevOps,
 Codeberg, SourceHut, Gitea, Gitee, Hugging Face, AWS CodeCommit and Launchpad
-in a disposable home, runs `gitpro apply`, and checks 45 remote URLs offline:
+in a disposable home, runs `gitpro setup -y`, and checks 45 remote URLs offline:
 git and gitpro must pick the same, expected identity, and a URL no pattern
 covers must get `gitpro why`'s `url_form` fix. CI runs it after the tests.
 

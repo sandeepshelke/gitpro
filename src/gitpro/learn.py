@@ -27,7 +27,7 @@ def learn(roots: List[Path], home: Path, cfg: Optional[config.Config], *, budget
     start = time.monotonic()
     d = discover.collect(("vscode", "jetbrains", "ssh", "includeif", "repos"), home=home,
                          config_path=cfg.path if cfg is not None else None, find_config=cfg is not None,
-                         quiet=True, roots=[Path(r).expanduser() for r in roots], reflog=True, budget=budget)
+                         roots=[Path(r).expanduser() for r in roots], reflog=True, budget=budget)
     out = propose(d, cfg)
     out.repos = (d["sources"].get("repos") or {}).get("count", 0)
     out.committed = d.get("committed", 0)
@@ -36,7 +36,7 @@ def learn(roots: List[Path], home: Path, cfg: Optional[config.Config], *, budget
 
 
 def _pick_alias(aliases: List[dict], host: str, owners: set, taken: set) -> Optional[dict]:
-    """The SSH alias these owners' remotes use (discover's render_toml rule), when gitpro accepts it."""
+    """The SSH alias these owners' remotes use (the rule discover's TOML used before 0.5.0), when gitpro accepts it."""
     from .config import HOST_RE, PATH_RE
     cands = [a for a in aliases if a["host"] == host and a["alias"] not in taken]
     scored = sorted(((len(owners & set(a.get("used_by") or ())), a) for a in cands), key=lambda x: -x[0])

@@ -6,9 +6,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { runTests } from "@vscode/test-electron";
 
+// [guard] hooks = false: setup (0.5.0 took apply away) would otherwise add the global guard, which the tests'
+// own commits under git -c identities are not meant to meet.
 const CONFIG = `[default]
 name = "Default Me"
 email = "me@default.test"
+
+[guard]
+hooks = false
 
 [[identity]]
 id = "work-github"
@@ -93,7 +98,7 @@ async function main(): Promise<void> {
     git(["-C", scanned, "remote", "add", "origin", "git@github.com:x/y.git"]);
     git(["-C", scanned, "config", "user.email", "old@x.test"]);
 
-    execFileSync(gitpro, ["apply", "--yes"], { env, stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync(gitpro, ["setup", "-y", "--agent", "none", "--no-passphrase"], { env, stdio: ["ignore", "ignore", "inherit"] });
 
     // Wrappers: an "old" gitpro whose --version --json lists no capabilities; a git that logs its argv.
     const bin = path.join(tmp, "bin");

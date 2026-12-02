@@ -23,7 +23,7 @@ CALLER_UMASK: Optional[int] = None    # the umask gitpro was started with (set b
 def main(argv: Optional[List[str]] = None) -> int:
     global CALLER_UMASK
     argv = sys.argv[1:] if argv is None else list(argv)
-    # `guard install` is typed, not hot: cli.py gives it its deprecation notice (spec 22 §10.3)
+    # `guard install` is typed, not hot: cli.py turns it away without --repo (spec 22 §10.4)
     if argv and argv[0] in HOT and argv[:2] != ["guard", "install"] and os.name == "posix" and os.geteuid() != 0:
         name = HOT[argv[0]]
         try:

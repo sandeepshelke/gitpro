@@ -139,27 +139,6 @@ def logged_in(acc: Account) -> bool:
     return r.returncode == 0 and acc.login.lower() in (r.stdout + r.stderr).lower()
 
 
-def repo_exists(acc: Account, owner_repo: str, repo: Optional[str] = None) -> Tuple[str, Optional[str]]:
-    """("ok", None) | ("renamed", "new/name") | ("missing", None) | ("unknown", "<first stderr line>").
-    Also callable as repo_exists(acc, owner, repo). Names compare case-insensitively."""
-    name = f"{owner_repo}/{repo}" if repo is not None else owner_repo
-    if acc.cli == "gh":
-        r = run(acc, ["repo", "view", name, "--json", "nameWithOwner"])
-        field, gone = "nameWithOwner", ("Could not resolve to a Repository",)
-    else:
-        r = run(acc, ["repo", "view", name, "--output", "json"])
-        field, gone = "path_with_namespace", ("404 Not Found", "404 Project Not Found")
-    if r.returncode != 0:
-        if any(g in r.stderr for g in gone):
-            return "missing", None
-        return "unknown", _first_line(r.stderr) or f"{acc.cli} exited {r.returncode}"
-    try:
-        got = json.loads(r.stdout)[field]
-    except (ValueError, KeyError, TypeError):
-        return "unknown", f"unexpected {acc.cli} output"
-    return ("ok", None) if str(got).lower() == name.lower() else ("renamed", str(got))
-
-
 def _who(accs: List[Account]) -> str:
     groups: Dict[Tuple[str, str], List[str]] = {}
     for a in accs:

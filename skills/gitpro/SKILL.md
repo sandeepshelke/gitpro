@@ -59,9 +59,9 @@ Docs: https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md
 - A `***` in a URL gitpro prints is a password, token or secret query value
   that it masked on purpose. The masking is for display only: do not try to
   recover the value or paste the masked URL into a git command.
-- Commands and MCP tools marked deprecated still work in 0.4.x and are removed
-  in 0.5.0. Use their replacements (see the end of the Commands section).
-  `GITPRO_NO_DEPRECATION=1` silences the deprecation line.
+- gitpro 0.5.0 removed the commands and MCP tools deprecated in 0.4.0. A
+  removed command exits 2 and names its replacement; use that (see "Removed in
+  0.5.0" below).
 
 ## Before you commit, push or open a pull request
 
@@ -90,7 +90,7 @@ Docs: https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md
 8. Never use `--no-verify`, `GITPRO_SKIP`, or turn off signing, unless the
    user says so in this conversation.
 
-Needs Linux or macOS, git 2.36+, Python 3.9+, OpenSSH. gitpro is on PyPI.
+Needs Linux or macOS, git 2.36+, Python 3.11+, OpenSSH. gitpro is on PyPI.
 `gitpro --version --json` lists `capabilities`; check for one there (for
 example `why` or `mcp`) instead of comparing version numbers.
 
@@ -188,8 +188,8 @@ ssh_alias = "github-work"          # ssh Host that offers only ssh_key
 - **"Our team has rules"**: `gitpro team`, then the `gitpro check --policy
   FILE` command it ends with (or `gitpro check --repo <dir>` for one repo)
   for the details, and `gitpro policy show` for the rules. `gitpro why`
-  also shows a repo's policy problems. Plain `gitpro check` does not look at
-  policies.
+  also shows a repo's policy problems. Plain `gitpro check` runs `setup -n`
+  and does not look at policies.
 - **"Set up the policy check in CI"**: GitHub, the Action in the user guide (`uses:
   sandeepshelke/gitpro@<ref>` with `fetch-depth: 0`); GitLab, the guide's
   job. In CI, gitpro reads a policy file in the repo, and its
@@ -224,7 +224,7 @@ folder, `-c PATH` the config. `setup -n` shows only; `setup` asks once on a term
 
 | command | writes? | needs yes? | network |
 |---|---|---|---|
-| `why`, `prompt`, `completion`, `scan`, `scan --roots`, `scan --lost`, `audit`, `keys`, `keys --health`, `guard status`, `guard test`, `policy show`, `policy lint`, `team`, `env`, `setup -n`, `clone --dry-run` | no | no | no (`--online` is opt-in where present: ask first) |
+| `why`, `prompt`, `completion`, `scan`, `scan --roots`, `scan --lost`, `audit`, `keys`, `keys --health`, `guard status`, `guard test`, `policy show`, `policy lint`, `team`, `check --policy`, `check --repo`, `env`, `setup -n`, `clone --dry-run` | no | no | no (`--online` is opt-in where present: ask first) |
 | `report` | no | **yes**, to open the form or send; `-y` answers it | with `--online` (`gh`): say so |
 | `guard check`, `agent-check`, `mcp` | no; git hooks, the agent hook and the MCP client call these | do not run them yourself | no |
 | `auth`, `forge repos`, `forge forks`, `forge email` | no | no, but say it goes online | **yes**, say so |
@@ -233,34 +233,13 @@ folder, `-c PATH` the config. `setup -n` shows only; `setup` asks once on a term
 | `clone` | yes: a new directory | **yes**, then `-y` | yes: `git clone` |
 | `keys --upload`, `forge similar` | adds keys to the account / sends repo names | **yes** + `--online` (+ `--send-repo-names`) | **yes** |
 
-Deprecated in 0.4.0, removed in 0.5.0. They behave as in 0.3.4, print a line on
-stderr and are hidden from `--help`:
-
-| command | writes? | needs yes? | use instead |
-|---|---|---|---|
-| `init` | yes (deprecated): creates the example config | **yes**, then `-y` | `gitpro setup` |
-| `apply` | yes (deprecated) | **yes**, then `-y` | `gitpro setup -y` |
-| `unpin` | yes (deprecated) | **yes**, then `-y` | `gitpro pin --remove` |
-| `audit --rewrite` | yes (deprecated) | **yes**, then `-y` | `gitpro audit --fix` |
-| `guard install` | yes (deprecated without `--repo`) | **yes**, then `-y` | `gitpro setup` |
-| `agent install`, `mcp install` | yes (deprecated) | **yes**, then `-y` | `gitpro setup --agent NAME` |
-| `setup --write` | yes (deprecated) | **yes**, then `-y` | `gitpro setup -y` |
-| `scan --suggest` | no (deprecated) | no | `gitpro setup --add PATH` (the user runs it) |
-| `devcontainer --write` | yes (deprecated): **team file** | **yes**, then `-y` | VS Code "Set up devcontainer pin" |
-| `keys --generate` | yes (deprecated): creates keys, interactive | do not run: ask the user to | `gitpro setup` |
-| `plan`, plain `check`, `doctor`, `which`, `lost`, `discover`, `agent status`, `devcontainer`, `devcontainer status` | no (deprecated) | no | `setup -n`, `setup -n`, `setup -n` and `why`, `why --json`, `scan --lost`, `setup PATH`, `setup -n`, VS Code, VS Code |
-| `preflight`, `operation-status`, `operation-reconcile`, `change propose`, `change status` | no (deprecated) | no | none |
-| `run` | yes (deprecated) | **yes**, then `-y` | none |
-| `change approve`, `change apply`, `change recover` | yes (deprecated) | **yes** | none |
-
 Notes:
 
-- Plain `check` only exits 1 when `apply` would change something; it never
-  looks at policies. `check --repo DIR` checks the repo's identity against its
-  team policy, `check --policy FILE` checks every identity that uses FILE,
-  and `check --policy FILE --range A..B` checks commits (CI; the base's policy
-  judges). Only plain `check` is deprecated (use `setup -n`); the policy forms
-  stay and are listed under "more".
+- `check` is the team policy check. `check --repo DIR` checks the repo's
+  identity against its team policy, `check --policy FILE` checks every
+  identity that uses FILE, and `check --policy FILE --range A..B` checks
+  commits (CI; the base's policy judges). Plain `check` runs `setup -n` and
+  never looks at policies.
 - `setup -n` exits 0 when nothing is to do, 1 when something is (or when an
   agent named with `--agent` cannot be covered), 2 on an error. `--json` has
   `identities`, `pending`, `done`, `notes`, `agents` (per agent: `hook` and
@@ -282,8 +261,28 @@ Notes:
   hooks, MCP registrations, per-repo hooks, pins, skill copies or
   `devcontainer.json` entries; each of those has its own undo.
 - `env` output is meant for `eval "$(gitpro env)"` in the user's shell.
-- A deprecated command with `--json` has `"deprecated": {"removed_in": "0.5.0", "use": …}`
-  in its object and prints nothing on stderr.
+
+## Removed in 0.5.0
+
+These exit 2 with `gitpro X was removed in 0.5.0; use: Y` (with `--json`, as
+the JSON error). Run the replacement instead.
+
+| removed | use |
+|---|---|
+| `init`, `keys --generate`, `setup --write`, `guard install` without `--repo` | `gitpro setup` |
+| `plan`, `agent status` | `gitpro setup -n` |
+| `doctor` | `gitpro setup -n` and `gitpro why` |
+| `discover` | `gitpro setup PATH` |
+| `scan --suggest` | `gitpro setup --add PATH` (the user runs it) |
+| `which` | `gitpro why --json` (its `settings`) |
+| `agent install`, `mcp install` | `gitpro setup --agent NAME` |
+| `lost --only`, `lost --online`, `lost --stale-days` | `gitpro scan --lost` |
+| `devcontainer` | VS Code "Set up devcontainer pin" |
+| `preflight`, `run`, `operation-status`, `operation-reconcile`, `change` | nothing |
+
+These still run, as the command that replaced them: `unpin` (`pin --remove`),
+`lost` (`scan --lost`), `apply` (`setup -n`, or `setup` with `-y`), plain
+`check` (`setup -n`) and `audit --rewrite` (`audit --fix`). Use the new names.
 
 ## MCP server
 
@@ -305,25 +304,15 @@ Its tools have the commands' names and return the same JSON as the matching
 - `env`: the commands that fetch the forge token, never a token.
 - `report`: a redacted bug report draft.
 
-Deprecated tools stay in the list in 0.4.x, with a description that starts
-`Deprecated, removed in 0.5.0; use <tool>.`, and are removed in 0.5.0
-(`apply_change`, `recover_change` and `run_operation` are listed only when the
-server runs with `--allow-execution`, as before):
-
-| deprecated tool | use |
-|---|---|
-| `which_identity` | `why` (its `settings`) |
-| `check_commit` | `why` with `committer_email`, `author_email`, `message` (its `commit`) |
-| `identities` | `setup` |
-| `lost` | `scan` with `lost: true` |
-| `env_for` | `env` |
-| `draft_report` | `report` |
-| `preflight`, `operation_status`, `reconcile_operation`, `propose_change`, `change_status`, `apply_change`, `recover_change`, `run_operation` | none |
+0.5.0 removed the older tools: use `why` for `which_identity` and
+`check_commit`, `setup` for `identities`, `scan` with `lost: true` for
+`lost`, `env` for `env_for` and `report` for `draft_report`. The execution
+tools (`preflight`, `run_operation`, the change and operation tools) are gone,
+with nothing in their place.
 
 - Before committing, follow "Before you commit, push or open a pull request".
   Pass `author_email`, `committer_email` and `message`.
-- Every default tool is read-only. Tools listed only with `--allow-execution`
-  are not.
+- Every tool is read-only.
 - A `fix` field is a command to propose to the user, not to run.
 
 ## Troubleshooting

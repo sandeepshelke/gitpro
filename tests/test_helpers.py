@@ -231,12 +231,6 @@ def test_gh_env(fake_bin, monkeypatch, capsys):  # 35
     acc = forge.Account("github.com", "gh", "me-work")
     assert forge.logged_in(acc)
     assert not forge.logged_in(forge.Account("github.com", "gh", "someone"))
-    assert forge.repo_exists(acc, "corp-org/app") == ("ok", None)
-    assert forge.repo_exists(acc, "Corp-Org/App") == ("ok", None)  # case only: not a rename
-    assert forge.repo_exists(acc, "corp-org/old") == ("renamed", "corp-org/new")
-    assert forge.repo_exists(acc, "corp-org/gone") == ("missing", None)
-    assert forge.repo_exists(acc, "corp-org/flaky") == ("unknown", "HTTP 502: bad gateway")
-    assert forge.repo_exists(acc, "corp-org", "app") == ("ok", None)  # 03's (owner, repo) form
     r = forge.run(acc, ["repo", "view", "corp-org/app", "--json", "nameWithOwner"])
     assert r.returncode == 0 and "corp-org/app" in r.stdout
 

@@ -218,14 +218,8 @@ def test_values_hooks_and_shells(home, capsys):  # 20
     assert completion.values("shells") == ["bash", "zsh", "fish"]
 
 
-def test_values_kinds(home, capsys, monkeypatch):  # 20
-    monkeypatch.setitem(sys.modules, "gitpro.lost", None)   # 03 absent
-    assert completion.values("kinds") == []
-    lost = types.ModuleType("gitpro.lost")
-    lost.KINDS = ("stash", "branch")
-    monkeypatch.setitem(sys.modules, "gitpro.lost", lost)
-    assert run("completion", "--values", "kinds") == 0
-    assert capsys.readouterr().out.split() == ["stash", "branch"]
+def test_values_kinds_went_with_lost_only(home, capsys):  # 20; `lost --only` was removed in 0.5.0
+    assert "kinds" not in completion.VALUE_KINDS and completion.values("kinds") == []
 
 
 # ---------------------------------------------------------------- 21: errors
@@ -255,11 +249,9 @@ def test_capability_registered(home, capsys):
 
 def test_qa_dynamic_values_are_filtered(home, capsys, monkeypatch):
     """bash's compgen -W expands $(...) in its word list, so --values must drop unsafe words like static choices."""
-    lost = types.ModuleType("gitpro.lost")
-    lost.KINDS = ("stash", "$(touch PWNED)", "`id`")
-    monkeypatch.setitem(sys.modules, "gitpro.lost", lost)
-    assert run("completion", "--values", "kinds") == 0
-    assert capsys.readouterr().out.split() == ["stash"]
+    monkeypatch.setattr(completion, "HOOK_NAMES", ("pre-commit", "$(touch PWNED)", "`id`"))
+    assert run("completion", "--values", "hooks") == 0
+    assert capsys.readouterr().out.split() == ["pre-commit"]
 
 
 # ---------------------------------------------------------------- review fixes

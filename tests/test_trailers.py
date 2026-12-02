@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DEFAULT_CONFIG, TIMEOUT, git, repo_with_remote, run, set_git_hooks_sandbox, write_config
+from conftest import DEFAULT_CONFIG, TIMEOUT, apply_files, git, repo_with_remote, set_git_hooks_sandbox, write_config
 from gitpro import config, trailers
 
 WORK = "git@github.com:corp-org/app.git"
@@ -208,8 +208,7 @@ def test_commit_msg_hook_end_to_end(home, cfg, fake_bin, monkeypatch, tmp_path, 
     set_git_hooks_sandbox(monkeypatch, home)
     fake_bin.add("gitpro", REAL_GITPRO)
     cfg(with_trailers('co_authored_by = "forbid"'))
-    assert run("guard", "install", "-y") == 0
-    capsys.readouterr()
+    apply_files(guard=True)
     repo = repo_with_remote(tmp_path, "app", WORK)
     git(repo, "checkout", "-q", "-b", "main")
 

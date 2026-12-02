@@ -1,5 +1,9 @@
 # 03 — `gitpro lost`: lost and hidden work
 
+> 0.5.0: `lost` is an alias of `scan --lost`, which is offline only. `--online`, `--only`, the
+> `remote_gone` check and `forge.repo_exists` went (spec 22 §10.4); the JSON keeps `remote_gone: []`
+> and `online: false`.
+
 Wave 3. Depends on 01 (`resolve`, `jsonout`, the minimal `forge.py`:
 `accounts`, `repo_exists`, `announce`, `no_online_error`) and 15 (the
 `lost.ts` stub and the `gitpro.lost` view contributions). 02 is a soft
@@ -111,7 +115,6 @@ no remote (1 repo)
   ~/scratch/parser   7 commits, never pushed anywhere
 duplicates (1 group)
   github.com/me/app  ~/src/app  ~/old/app   diverged: ~/old/app has 2 commits not in ~/src/app
-remote gone: run with --online to check remotes via gh/glab
 
 7 items in 5 repos · stale repos: 4 (-v lists them)
 ```

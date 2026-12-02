@@ -1,4 +1,4 @@
-"""lost: unpushed branches, gone upstreams, stashes, dirty trees, repos with no remote, gone remotes,
+"""lost: unpushed branches, gone upstreams, stashes, dirty trees, repos with no remote,
 duplicate clones, stale and empty repos across the scan roots (spec 03).
 
 Read-only by design: every git call runs with --no-optional-locks (so `status` never refreshes the
@@ -9,23 +9,18 @@ re-hash a file whose stat data changed. A suggested fix is only printed, and nev
 """
 from __future__ import annotations
 
-import argparse
 import contextlib
 import os
 import re
 import shlex
 import signal
 import subprocess
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Set, Tuple
 
-from . import jsonout
-from .args import capability, fail, guarded
-from .config import ConfigError
 from .util import first_line as _first, plural, sh_tilde as _sh, tilde
 
 KINDS = ("unpushed", "merged_gone", "stash", "dirty", "no_remote", "remote_gone", "duplicate", "stale", "empty")
@@ -34,7 +29,6 @@ KEY = {"stash": "stashes", "duplicate": "duplicates"}           # kind -> JSON k
 COUNTED = ("unpushed", "merged_gone", "stashes", "dirty", "no_remote", "remote_gone", "duplicates")
 GIT_TIMEOUT = 10
 WORKERS = 4
-SENDS = "owner/repo names only"
 _REDIRECT_VARS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_PREFIX", "GIT_COMMON_DIR",
                   "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE")
 _SAFE = ["--no-optional-locks", "-c", "gc.auto=0", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false",
@@ -376,7 +370,7 @@ def _duplicates(results: List[dict], cfg) -> List[dict]:
     return found
 
 
-# ---------------------------------------------------------------- remote_gone (online)
+# ---------------------------------------------------------------- redaction
 
 _TOKEN_RE = re.compile(r"\b(?:gh[pousr]_|github_pat_|glpat-)[A-Za-z0-9_\-]+")   # report.scan looks for these
 _USERINFO_RE = re.compile(r"\b([a-zA-Z][a-zA-Z0-9+.\-]*)://([^/@\s]+)@")
@@ -395,126 +389,17 @@ def redact(text: Optional[str]) -> Optional[str]:
     return _USERINFO_RE.sub(userinfo, text)
 
 
-def _cli_guess(host: str, accounts) -> Optional[str]:
-    """gh or glab for a host: the CLI of a configured account there, else by name; None when unsupported."""
-    for a in accounts:
-        if a.host == host:
-            return a.cli
-    return "glab" if "gitlab" in host else "gh" if "github" in host else None
-
-
-def _account(url: str, host: str, cfg, accounts) -> Tuple[Optional[object], str]:
-    """(account, "") to ask about a remote, or (None, reason). The identity that owns the url (resolve's
-    match) lends its own login on its own host, else [default] lends its github.com/gitlab.com login;
-    another identity's login is never borrowed."""
-    from .forge import GITHUB, GITLAB, Account
-    from .resolve import match_url
-    ident = match_url(url, cfg)[0] if cfg is not None and hasattr(cfg, "identities") else None
-    if ident is not None and ident.host.lower() == host:
-        for cli in ("gh", "glab"):
-            login = getattr(ident, f"{cli}_account", None)
-            if login:
-                return Account(ident.host, cli, login), ""
-    default = getattr(cfg, "default", None)
-    if host == GITHUB and getattr(default, "gh_account", None):
-        return Account(GITHUB, "gh", default.gh_account), ""
-    if host == GITLAB and getattr(default, "glab_account", None):
-        return Account(GITLAB, "glab", default.glab_account), ""
-    cli = _cli_guess(host, accounts)
-    if cli is None:
-        return None, f"remote check not supported for {host}"
-    if ident is not None:
-        return None, f"identity {ident.id} has no {cli}_account"
-    return None, f"no {cli}_account in config for {host}"
-
-
-def _renamed_url(url: str, owner: str, name: str, new: str) -> Optional[str]:
-    m = re.search(re.escape(f"{owner}/{name}") + r"(\.git)?/?$", url, re.I)
-    return url[:m.start()] + new + (m[1] or "") if m else None
-
-
-def remote_gone(results: List[dict], cfg, warnings: List[str], *, announce_to=None) -> List[dict]:
-    """Ask gh/glab whether each distinct host/owner/repo still exists; one entry per remote that does not
-    (status missing, renamed or unknown). One warning per host sums up its unknown answers."""
-    from . import forge
-    from .resolve import parse_url
-    accounts = forge.accounts(cfg) if cfg is not None and hasattr(cfg, "identities") else []
-    remotes = []      # (repo, remote, url, (host, owner, name))
-    for r in results:
-        if r["skipped"]:
-            continue
-        for remote, url in r["urls"]:
-            host, owner, name = parse_url(url)
-            if host and owner and name:
-                remotes.append((r["repo"], remote, url, (_real_host(host, cfg), owner, name)))
-    asks: Dict[Tuple[str, str, str], Tuple[Optional[object], str]] = {}
-    for _, _, url, ident in remotes:
-        if ident not in asks:
-            asks[ident] = _account(url, ident[0], cfg, accounts)
-    used = list(dict.fromkeys(a for a, _ in asks.values() if a is not None))
-    status: Dict[Tuple[str, str, str], Tuple[str, Optional[str], Optional[str]]] = {}
-    broken: Dict[object, str] = {}    # account -> why gh/glab can't act as it (no login, CLI missing)
-    if used:
-        n = sum(a is not None for a, _ in asks.values())
-        with contextlib.redirect_stdout(announce_to or sys.stdout):
-            forge.announce(f"whether {plural(n, 'repo')} exist" if n != 1 else "whether 1 repo exists", used, SENDS)
-    for ident, (acc, why) in sorted(asks.items(), key=lambda kv: tuple(x.lower() for x in kv[0])):
-        if acc is None:
-            status[ident] = ("unknown", why, None)
-            continue
-        if acc in broken:
-            status[ident] = ("unknown", broken[acc], acc.cli)
-            continue
-        try:
-            st, detail = forge.repo_exists(acc, ident[1], ident[2])
-        except ConfigError as e:
-            broken[acc] = redact(str(e)) or f"no {acc.cli} login"
-            status[ident] = ("unknown", broken[acc], acc.cli)
-            continue
-        detail = redact(detail)
-        if st == "unknown" and detail and (detail.endswith("command not found") or " timed out after " in detail):
-            broken[acc] = detail          # don't wait on a missing or hanging CLI once per repo
-        status[ident] = (st, detail, acc.cli)
-    found = []
-    unknown: Dict[str, Tuple[Set[str], List[str]]] = {}     # host -> (repos, reasons)
-    for repo, remote, url, ident in remotes:
-        st, detail, via = status[ident]
-        if st == "ok":
-            continue
-        if st == "unknown":
-            repos, reasons = unknown.setdefault(ident[0], (set(), []))
-            repos.add(repo)
-            if detail and detail not in reasons:
-                reasons.append(detail)
-        shown = redact(url)
-        new = detail if st == "renamed" else None
-        fixed = _renamed_url(url, ident[1], ident[2], new) if new and shown == url else None
-        found.append({"repo": repo, "remote": remote, "url": shown, "status": st, "renamed_to": new,
-                      "detail": detail if st == "unknown" else None,
-                      "fix": (f"git -C {shlex.quote(repo)} remote set-url {shlex.quote(remote)} {shlex.quote(fixed)}"
-                              if fixed else None),
-                      "via": via})
-    for host, (repos, reasons) in sorted(unknown.items()):
-        n = plural(len(repos), "repo")
-        first = reasons[0] if reasons else "no answer"
-        more = f" (+{plural(len(reasons) - 1, 'other reason')}; -v lists them)" if len(reasons) > 1 else ""
-        if first == f"remote check not supported for {host}":
-            warnings.append(f"{first}; {n} unknown")
-        else:
-            warnings.append(f"remote check failed for {host}: {first}{more}; {n} unknown")
-    return sorted(found, key=lambda e: (e["repo"], e["remote"]))
-
-
 # ---------------------------------------------------------------- collect
 
 def _sorted(items: List[dict], *fields: str) -> List[dict]:
     return sorted(items, key=lambda e: tuple("" if e.get(f) is None else str(e.get(f)) for f in fields))
 
 
-def collect(roots: Sequence[Path], exclude: Sequence[str], cfg, *, online: bool, kinds: Set[str],
-            stale_days: int, repos: Optional[Sequence[Path]] = None, roots_source: str = "args",
-            announce_to=None) -> dict:
-    """The report (the --json object without ok/command). repos skips discovery. cfg may be None."""
+def collect(roots: Sequence[Path], exclude: Sequence[str], cfg, *, kinds: Set[str], stale_days: int,
+            repos: Optional[Sequence[Path]] = None, roots_source: str = "args") -> dict:
+    """The report (the --json object without ok/command). repos skips discovery. cfg may be None.
+    remote_gone stays [] and online false: the gh/glab check went with `lost --online` in 0.5.0, and
+    the keys stay for readers of the older output."""
     from . import scan
     if repos is None:
         import inspect
@@ -546,7 +431,7 @@ def collect(roots: Sequence[Path], exclude: Sequence[str], cfg, *, online: bool,
     warnings = notes + [w for r in results for w in r["warnings"]]
     skipped += [r["skipped"] for r in results if r["skipped"]]
     rep: dict = {"roots": [str(r) for r in roots], "roots_source": roots_source, "repos": len(results),
-                 "online": online}
+                 "online": False}
     for k in KINDS:
         rep[key(k)] = []
     for k in ("unpushed", "merged_gone", "stash", "dirty", "no_remote", "stale", "empty"):
@@ -554,8 +439,6 @@ def collect(roots: Sequence[Path], exclude: Sequence[str], cfg, *, online: bool,
             rep[key(k)] = [e for r in results for e in r[key(k)]]
     if "duplicate" in kinds:
         rep["duplicates"] = _duplicates(results, cfg)
-    if online and "remote_gone" in kinds:
-        rep["remote_gone"] = remote_gone(results, cfg, warnings, announce_to=announce_to)
     rep["unpushed"] = _sorted(rep["unpushed"], "repo", "branch")
     rep["merged_gone"] = _sorted(rep["merged_gone"], "repo", "branch")
     rep["stashes"] = sorted(rep["stashes"], key=lambda e: (e["repo"], _stash_n(e["ref"])))
@@ -564,8 +447,7 @@ def collect(roots: Sequence[Path], exclude: Sequence[str], cfg, *, online: bool,
     rep["worktrees"] = {r["repo"]: sorted(r["worktrees"]) for r in results if r["worktrees"]}
     rep["skipped"] = _sorted(skipped, "path")
     rep["warnings"] = [redact(w) for w in warnings]
-    rep["ok"] = not any(rep[k] for k in COUNTED if k != "remote_gone") and \
-        not any(e["status"] != "unknown" for e in rep["remote_gone"])
+    rep["ok"] = not any(rep[k] for k in COUNTED)
     return rep
 
 
@@ -621,9 +503,9 @@ def _repos_in(items: List[dict]) -> int:
     return len({e["repo"] for e in items})
 
 
-def render(report: dict, verbose: bool, *, only: Optional[Set[str]] = None, failed: Optional[int] = None) -> str:
-    """The text report (spec 03 §2.3). only: the kinds --only asked for (None without --only); failed: how
-    many checks failed (default: one per warning)."""
+def render(report: dict, verbose: bool, *, failed: Optional[int] = None) -> str:
+    """The text report (spec 03 §2.3). failed: how many checks failed (default: one per warning, except a
+    bare repo with nothing to check)."""
     rep = report
     lines = [f"{plural(rep['repos'], 'repo')} under {', '.join(_tilde(r) for r in rep['roots'])}"
              "  (remote state as of last fetch)", ""]
@@ -669,22 +551,12 @@ def render(report: dict, verbose: bool, *, only: Optional[Set[str]] = None, fail
             rows.append([g["key"] if "/" not in g["key"][:1] else _tilde(g["key"]),
                          "  ".join(_tilde(r) for r in g["repos"]), state])
         body.extend(_table(rows))
-    rg = [e for e in rep["remote_gone"] if verbose or e["status"] != "unknown"]
-    if rg:
-        section(f"remote gone ({plural(_repos_in(rg), 'repo')})",
-                [([_tilde(e["repo"]), e["url"],
-                   f"missing via {e['via']}" if e["status"] == "missing"
-                   else f"renamed to {e['renamed_to']}" if e["status"] == "renamed"
-                   else "? unknown" + (f" ({e['detail']})" if e["detail"] else "")], e["fix"], e["repo"])
-                 for e in rg])
-    elif not rep["online"] and only is None:
-        body.append("remote gone: run with --online to check remotes via gh/glab")
-    show_stale = verbose or (only is not None and "stale" in only)
+    show_stale = verbose
     if rep["stale"] and show_stale:
         section(f"stale ({plural(len(rep['stale']), 'repo')})",
                 [([_tilde(e["repo"]), f"last commit {e['last_commit'][:10]}", f"{e['days']} days ago"], None,
                   e["repo"]) for e in rep["stale"]])
-    if rep["empty"] and (verbose or (only is not None and "empty" in only)):
+    if rep["empty"] and verbose:
         section(f"empty ({plural(len(rep['empty']), 'repo')})", [([_tilde(e["repo"])], None, e["repo"])
                                                                for e in rep["empty"]])
     if verbose and rep["worktrees"]:
@@ -696,14 +568,15 @@ def render(report: dict, verbose: bool, *, only: Optional[Set[str]] = None, fail
     lines += body
     if body:
         lines.append("")
-    lines.append(_summary(rep, show_stale, len(rep["warnings"]) if failed is None else failed))
+    if failed is None:
+        failed = sum(not w.endswith(_NOTHING) for w in rep["warnings"])
+    lines.append(_summary(rep, show_stale, failed))
     return "\n".join(lines)
 
 
 def _summary(rep: dict, show_stale: bool, failed: int = 0) -> str:
     from .scan import skipped as skipped_text
-    counted = [e for k in COUNTED if k not in ("duplicates", "remote_gone") for e in rep[k]]
-    counted += [e for e in rep["remote_gone"] if e["status"] != "unknown"]
+    counted = [e for k in COUNTED if k != "duplicates" for e in rep[k]]
     repos = {e["repo"] for e in counted} | {r for g in rep["duplicates"] for r in g["repos"]}
     items = len(counted) + len(rep["duplicates"])
     where = ", ".join(_tilde(r) for r in rep["roots"])
@@ -716,150 +589,3 @@ def _summary(rep: dict, show_stale: bool, failed: int = 0) -> str:
     if rep["skipped"]:
         extra.append(skipped_text(rep["skipped"]))
     return " · ".join([first] + extra)
-
-
-# ---------------------------------------------------------------- command
-
-def _config(args) -> Tuple[object, object, List[str]]:
-    """(full Config or None, Scan or None, warnings). A config whose other tables are broken still gives
-    its [scan]; a broken [scan] is a warning unless -c named the file."""
-    from . import config
-    try:
-        path, how = config.find(args.config, args.home)
-    except ConfigError:
-        if args.config:
-            raise
-        return None, None, []
-    try:
-        cfg = config.load_all(path, how)
-        return cfg, cfg.scan, []
-    except ConfigError:
-        pass
-    try:
-        return None, config.load_scan(path), []
-    except ConfigError as e:
-        if args.config:
-            raise
-        where = "scanning ~" if not args.dirs else "ignoring it"
-        return None, None, [f"{_tilde(str(path))}: {e}; {where}"]
-
-
-def _roots(args, scan_cfg) -> Tuple[List[Path], List[str], str]:
-    try:
-        from gitpro.scan import effective_roots
-    except ImportError:
-        effective_roots = None
-    if effective_roots is not None:
-        roots, exclude, source = effective_roots(list(args.dirs), scan_cfg)
-        return [Path(r) for r in roots], list(exclude), source
-    if args.dirs:
-        raw, source = list(args.dirs), "args"
-    elif scan_cfg is not None:
-        raw, source = list(scan_cfg.roots), "config"
-    else:
-        raw, source = ["~"], "default"
-    out: List[Path] = []
-    for r in raw:
-        p = Path(r).expanduser().resolve()
-        if p not in out:
-            out.append(p)
-    return out, list(scan_cfg.exclude) if scan_cfg is not None else [], source
-
-
-def _kinds(only: Optional[str]) -> Set[str]:
-    chosen = set()
-    for k in (only or "").split(","):
-        k = k.strip()
-        if not k:
-            continue
-        if k not in KINDS:
-            raise ConfigError(f"unknown kind '{k}' ({', '.join(KINDS)})")
-        chosen.add(k)
-    return chosen
-
-
-def cmd_lost(args) -> int:
-    cfg, scan_cfg, warnings = _config(args)
-    only = _kinds(args.only) if args.only else None
-    from . import forge
-    online = bool(args.online) or (not args.offline and cfg is not None and cfg.forge.online)
-    fell_back = False
-    if online and not args.online and (only is None or "remote_gone" in only) and \
-            not (forge.available("gh") or forge.available("glab")):
-        # [forge] online = true is a preference, not a demand: without gh/glab, stay offline and say so.
-        warnings.append("[forge] online = true, but neither gh nor glab is on PATH; checking offline "
-                        "(remote gone skipped)")
-        online, fell_back = False, True
-    kinds = set(only) if only else set(OFFLINE_KINDS) | ({"remote_gone"} if online else set())
-    if "remote_gone" in kinds and fell_back:
-        return fail("lost --only remote_gone needs gh or glab on PATH (remote check); install one", args)
-    if "remote_gone" in kinds and not online:
-        accs = forge.accounts(cfg) if cfg is not None else []
-        if args.json or not accs or args.offline:
-            return fail("lost --only remote_gone needs the network; re-run with --online", args)
-        return forge.no_online_error("lost", "whether each remote repo exists", accs, SENDS)
-    if "remote_gone" in kinds and not (forge.available("gh") or forge.available("glab")):
-        return fail("lost --online needs gh or glab on PATH (remote check); install one or run without --online",
-                    args)
-    stale_days = args.stale_days or (scan_cfg.stale_days if scan_cfg is not None else 180)
-    for d in args.dirs:
-        if not Path(d).expanduser().is_dir():
-            return fail(f"{d}: no such directory", args)
-    if args.repo:
-        repos = [p.expanduser().resolve() for p in args.repo]
-        for given, p in zip(args.repo, repos):
-            if not p.is_dir():
-                return fail(f"{given}: no such directory" if not p.exists() else f"{given}: not a directory", args)
-        roots, exclude, source = repos, [], "args"
-    else:
-        repos = None
-        roots, exclude, source = _roots(args, scan_cfg)
-    rep = collect(roots, exclude, cfg, online=online, kinds=kinds, stale_days=stale_days, repos=repos,
-                  roots_source=source, announce_to=sys.stderr if args.json else None)
-    failed = sum(not w.endswith(_NOTHING) for w in rep["warnings"])
-    rep["warnings"] = warnings + rep["warnings"]
-    rc = 0 if rep["ok"] else 1
-    if args.json:
-        jsonout.emit("lost", rep)
-        return rc
-    for w in rep["warnings"]:
-        print(f"⚠ {_detail_text(w, _paths(rep))}", file=sys.stderr)
-    print(render(rep, args.verbose, only=only, failed=failed))
-    return rc
-
-
-def _paths(rep: dict) -> List[str]:
-    paths = {e["repo"] for k in ("unpushed", "merged_gone", "stashes", "dirty", "no_remote", "remote_gone",
-                                 "stale", "empty") for e in rep[k]}
-    paths |= {s["path"] for s in rep["skipped"]} | set(rep["worktrees"])
-    paths |= {w for ws in rep["worktrees"].values() for w in ws}
-    return sorted(paths)
-
-
-def _positive(text: str) -> int:
-    try:
-        n = int(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
-    if n <= 0:
-        raise argparse.ArgumentTypeError("must be a positive number of days")
-    return n
-
-
-def register(sub, common, confirm) -> None:
-    sp = sub.add_parser("lost", parents=[common],
-                        help="unpushed branches, stashes, dirty trees, repos without a remote (read-only)")
-    sp.add_argument("dirs", nargs="*", metavar="DIR", help="where to look (default: [scan] roots, else ~)")
-    sp.add_argument("--repo", action="append", type=Path, metavar="PATH", help="check exactly this repo (repeatable)")
-    sp.add_argument("--json", action="store_true", help="machine-readable output")
-    sp.add_argument("-v", "--verbose", action="store_true",
-                    help="also list stale and empty repos, worktrees, skipped paths and unknown remotes")
-    only = sp.add_argument("--only", metavar="KIND[,KIND...]", help=", ".join(KINDS))
-    only.gitpro_values = "kinds"
-    net = sp.add_mutually_exclusive_group()
-    net.add_argument("--online", action="store_true",
-                     help="ask GitHub/GitLab via gh/glab whether each remote still exists (sends owner/repo names)")
-    net.add_argument("--offline", action="store_true", help="stay offline even when [forge] online = true")
-    sp.add_argument("--stale-days", type=_positive, metavar="N", help="stale after N days (default: [scan] stale_days, 180)")
-    sp.set_defaults(func=lambda a: guarded(cmd_lost, a))
-    capability("lost", "lost.online")

@@ -176,9 +176,11 @@ def test_config_flag(home, tmp_path, capsys):  # 10
     assert run("scan", "--home", str(home), "--config", str(other), "--json") == 0  # --home is accepted
 
 
-def test_scan_right_after_init(home, tmp_path, capsys):  # 11
+def test_scan_with_the_example_config(home, tmp_path, capsys):  # 11: the file `init` wrote before 0.5.0
+    from importlib import resources
     path = tmp_path / "fresh.toml"
-    assert run("init", "-y", str(path)) == 0
+    path.write_text(resources.files("gitpro").joinpath("example.toml").read_text(encoding="utf-8"))
+    path.chmod(0o600)
     capsys.readouterr()
     assert run("scan", "-c", str(path)) == 0
     assert "✗" not in capsys.readouterr().err

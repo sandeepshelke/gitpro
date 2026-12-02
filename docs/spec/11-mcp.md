@@ -11,6 +11,16 @@ Nothing else: `.claude-plugin/plugin.json` is **not** edited (V-027: the
 plugin loader picks `.mcp.json` up from the plugin root by path). 17 owns
 the manifest.
 
+> **0.5.0.** The server now has six read-only tools: `why`, `setup`, `scan`,
+> `audit`, `env` and `report` (`report` was `draft_report`). The read tools
+> `which_identity`, `check_commit`, `identities`, `lost` and `env_for` and
+> the execution tools (`preflight`, `operation_status`, `reconcile_operation`,
+> `propose_change`, `change_status`, `apply_change`, `recover_change`,
+> `run_operation`) were removed; spec 22 §10.4 lists what replaces each.
+> `gitpro mcp install` was removed too (use `gitpro setup --agent NAME`);
+> `--allow-execution` and `--approval-policy` are hidden and do nothing. The
+> rest of this spec is the 0.1 design, kept for the record.
+
 ## 1. Purpose and user story
 
 Agents that speak MCP (Claude Code, Claude Desktop, Cursor, Gemini CLI,

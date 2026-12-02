@@ -1,4 +1,5 @@
-"""apply against a throwaway $HOME, then ask real git what it resolves."""
+"""Write the Git and SSH files against a throwaway $HOME, then ask real git what it resolves."""
+import argparse
 import json
 import os
 import subprocess
@@ -6,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DEFAULT_CONFIG, commit, git, repo_with_remote, run, write_config
-from gitpro import files, pin, plan
+from conftest import DEFAULT_CONFIG, apply_files, commit, git, repo_with_remote, run, write_config
+from gitpro import cli, config, files, pin, plan
 
 CONFIG = """
 [default]
@@ -35,9 +36,16 @@ rewrite_https = true
 """
 
 
+def pending() -> list:
+    """The Git and SSH file changes still to make (what `check` reported before 0.5.0)."""
+    from gitpro import setup
+    cfg, env = cli._load_all(argparse.Namespace(config=None, home=Path.home()))
+    return setup._changes(cfg, env, False)
+
+
 def test_git_picks_identity_from_remote(home, tmp_path):
     write_config(home, CONFIG)
-    assert run("apply", "-y") == 0
+    apply_files()
 
     cases = {
         "git@gitlab.corp.test:corp/app.git": "me@corp.test",
@@ -65,18 +73,18 @@ def test_git_picks_identity_from_remote(home, tmp_path):
 
 def test_second_apply_changes_nothing(home, capsys):
     write_config(home, CONFIG)
-    assert run("apply", "-y") == 0
-    capsys.readouterr()
-    assert run("apply", "-y") == 0
-    assert "up to date" in capsys.readouterr().out
-    assert run("check") == 0
+    apply_files()
+    assert pending() == []
+    before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
+    apply_files()
+    assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == before
 
 
 def test_check_reports_drift(home):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     (home / ".gitconfig-work-gitlab").write_text("tampered\n")
-    assert run("check") == 1
+    assert [c.path for c in pending()] == [home / ".gitconfig-work-gitlab"]
 
 
 @pytest.mark.parametrize("target", [
@@ -86,12 +94,14 @@ def test_check_reports_drift(home):
 ])
 def test_identity_output_conflicts_write_nothing(home, capsys, target):
     write_config(home, CONFIG)
-    assert run("apply", "-y") == 0
+    apply_files()
     text = CONFIG.replace('id = "work-github"', f'id = "work-github"\nfile = "~/{target}"')
     write_config(home, text)
     before = {p: p.read_bytes() for p in home.rglob("*") if p.is_file()}
     capsys.readouterr()
-    for argv in (("plan",), ("apply", "-y"), ("check",)):
+    with pytest.raises(config.ConfigError, match="conflicts with"):
+        apply_files()
+    for argv in (("setup", "-n"), ("setup", "-y")):
         assert run(*argv) == 2
         assert "conflicts with" in capsys.readouterr().err
         assert {p: p.read_bytes() for p in home.rglob("*") if p.is_file()} == before
@@ -100,7 +110,7 @@ def test_identity_output_conflicts_write_nothing(home, capsys, target):
 @pytest.mark.parametrize("identity", ["identities", "gitpro-guard"])
 def test_reserved_identity_filename_is_rejected(home, capsys, identity):
     write_config(home, CONFIG.replace('id = "work-github"', f'id = "{identity}"'))
-    assert run("apply", "-y") == 2
+    assert run("setup", "-y") == 2
     assert "conflicts with" in capsys.readouterr().err
     assert not (home / plan.MANAGED_GITCONFIG).exists()
 
@@ -114,7 +124,7 @@ def test_identity_output_paths_are_compared_after_resolution(home, capsys, symli
     text = CONFIG.replace('id = "work-gitlab"', 'id = "work-gitlab"\nfile = "~/shared"')
     text = text.replace('id = "work-github"', f'id = "work-github"\nfile = "{second}"')
     write_config(home, text)
-    assert run("apply", "-y") == 2
+    assert run("setup", "-y") == 2
     assert "conflicts with identity 'work-gitlab'" in capsys.readouterr().err
     assert not first.exists()
     assert not (home / plan.MANAGED_GITCONFIG).exists()
@@ -124,7 +134,7 @@ def test_identity_symlink_cannot_alias_managed_file(home, capsys):
     target = home / plan.MANAGED_GITCONFIG
     (home / "linked").symlink_to(target)
     write_config(home, CONFIG.replace('id = "work-github"', 'id = "work-github"\nfile = "~/linked"'))
-    assert run("apply", "-y") == 2
+    assert run("setup", "-y") == 2
     assert "conflicts with" in capsys.readouterr().err
     assert (home / "linked").is_symlink() and not target.exists()
 
@@ -132,10 +142,10 @@ def test_identity_symlink_cannot_alias_managed_file(home, capsys):
 def test_reserved_identity_id_with_distinct_custom_file_is_valid(home, tmp_path):
     text = CONFIG.replace('id = "work-github"', 'id = "identities"\nfile = "~/work-identity"')
     write_config(home, text)
-    assert run("apply", "-y") == 0
+    apply_files()
     repo = repo_with_remote(tmp_path, "personal", "git@github.com:someone/app.git")
     assert git(repo, "config", "user.email") == "me@personal.test"
-    assert run("check") == 0
+    assert pending() == []
 
 
 @pytest.mark.parametrize("directory_alias", [False, True])
@@ -153,11 +163,11 @@ def test_identity_alias_relocation_keeps_live_output(cfg, home, tmp_path, direct
     cfg(text.replace("me@corp.test", email), apply=False)
     repo = repo_with_remote(tmp_path, "app", "git@github.com:corp-org/app.git")
 
-    assert run("apply", "-y") == 0
+    apply_files()
     assert original.is_file() and alias.is_symlink()
     assert git(repo, "config", "user.email") == email
-    assert run("check") == 0
-    assert run("apply", "-y") == 0
+    assert pending() == []
+    apply_files()
     assert original.is_file()
 
 
@@ -165,7 +175,7 @@ def test_hand_written_files_are_kept_and_backed_up(home):
     original = "[core]\n\teditor = vim\n"
     (home / ".gitconfig").write_text(original)
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     text = (home / ".gitconfig").read_text()
     assert text.startswith(original) and "[include]" in text
     backups = list(home.glob(".gitconfig.bak.*"))
@@ -174,18 +184,17 @@ def test_hand_written_files_are_kept_and_backed_up(home):
 
 def test_removed_identity_file_is_deleted(home):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     assert (home / ".gitconfig-work-gitlab").exists()
     write_config(home, CONFIG.split("[[identity]]\nid = \"work-gitlab\"")[0])
-    run("apply", "-y")
+    apply_files()
     assert not (home / ".gitconfig-work-gitlab").exists()
     assert not (home / ".gitconfig-work-github").exists()
 
 
-def test_apply_without_terminal_needs_yes(home, capsys):
+def test_apply_alias_without_yes_writes_nothing(home, capsys):
     write_config(home, CONFIG)
-    assert run("apply") == 0
-    assert "Dry run" in capsys.readouterr().out
+    assert run("apply") == 1        # setup -n: something to do
     assert not (home / ".gitconfig").exists()
 
 
@@ -196,7 +205,7 @@ def test_uninstall_restores_hand_written_files(home, tmp_path):
     (home / ".ssh").mkdir(mode=0o700)
     (home / ".ssh/config").write_text(ssh_original)
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
 
     assert run("uninstall", "-y") == 0
     assert (home / ".gitconfig").read_text() == original
@@ -210,7 +219,7 @@ def test_uninstall_restores_hand_written_files(home, tmp_path):
 
 def test_uninstall_removes_files_apply_created(home):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     assert run("uninstall", "-y") == 0
     assert not (home / ".gitconfig").exists()
     assert not (home / ".ssh/config").exists()
@@ -222,7 +231,7 @@ def test_signing(home, tmp_path):
     (home / ".ssh/id_personal").chmod(0o600)
     (home / ".ssh/id_personal.pub").write_text("ssh-ed25519 AAAAPERSONAL me@laptop\n")
     write_config(home, CONFIG.replace('ssh_hosts = ["github.com"]', 'ssh_hosts = ["github.com"]\nsign = true'))
-    run("apply", "-y")
+    apply_files()
 
     signers = (home / ".config/git/allowed_signers").read_text()
     assert 'me@personal.test namespaces="git" ssh-ed25519 AAAAPERSONAL' in signers
@@ -241,21 +250,12 @@ def test_scripts_from_before_packaging_are_migrated(home):
                                                 "# managed: ~/.gitconfig-old\n")
     (home / ".gitconfig-old").write_text("# Generated by git_identities.py -- old\n")
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
 
     text = (home / ".gitconfig").read_text()
     assert "git_identities.py" not in text and text.count("# BEGIN gitpro") == 1
     assert not (home / ".gitconfig-old").exists()
     assert not list(home.glob(".gitconfig.bak.*"))  # only our block changed
-
-
-def test_init_writes_example_that_must_be_edited(home, capsys):
-    assert run("init", "-y") == 0
-    path = home / ".config/gitpro.toml"
-    assert path.stat().st_mode & 0o777 == 0o600
-    assert run("plan") == 2
-    assert "placeholder" in capsys.readouterr().err
-    assert run("init", "-y") == 0  # never overwrites
 
 
 def test_clone_uses_identity_key_without_alias(home, tmp_path, monkeypatch):
@@ -267,7 +267,7 @@ def test_clone_uses_identity_key_without_alias(home, tmp_path, monkeypatch):
     (bin_dir / "ssh").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     write_config(home, CONFIG.replace('ssh_alias = "github-work"\nrewrite_https = true\n', ""))
-    run("apply", "-y")
+    apply_files()
 
     subprocess.run(["git", "clone", "-q", "git@github.com:corp-org/app.git", str(tmp_path / "app")],
                    capture_output=True)
@@ -277,7 +277,7 @@ def test_clone_uses_identity_key_without_alias(home, tmp_path, monkeypatch):
 
 def test_pin_carries_identity_into_a_container(home, tmp_path, monkeypatch):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     repo = repo_with_remote(tmp_path, "app", "git@github.com:corp-org/app.git")
     before = (repo / ".git/config").read_text()
     assert run("pin", "-y", str(repo)) == 0
@@ -293,15 +293,15 @@ def test_pin_carries_identity_into_a_container(home, tmp_path, monkeypatch):
     assert git(repo, "config", "user.name") == "Work Me"
 
     monkeypatch.setenv("HOME", str(home))
-    assert run("unpin", "-y", str(repo)) == 0
+    assert run("pin", "--remove", "-y", str(repo)) == 0
     assert (repo / ".git/config").read_text() == before
     assert not (repo / ".git/git-identities").exists()
-    assert run("unpin", "-y", str(repo)) == 0  # nothing to do
+    assert run("pin", "--remove", "-y", str(repo)) == 0  # nothing to do
 
 
 def test_pin_refuses_without_identity(home, tmp_path, capsys):
     write_config(home, CONFIG.split("[[identity]]")[0].replace('name = "Personal Me"\nemail = "me@personal.test"\n', ""))
-    run("apply", "-y")
+    apply_files()
     repo = repo_with_remote(tmp_path, "app", "git@github.com:someone/app.git")
     assert run("pin", "-y", str(repo)) == 2
     assert "nothing to pin" in capsys.readouterr().err
@@ -414,7 +414,7 @@ def test_repin_from_subdir_refreshes_without_changing_config(cfg, tmp_path, work
 def test_scan_names_each_override_by_its_path(home, capsys):
     """The tree names a repo by its path, not the shortest unique tail: "unchanged: edu" said which repo only with -v."""
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     edu = repo_with_remote(home / "projects", "edu", "git@github.com:someone/edu.git")
     git(edu, "config", "user.name", "Personal Me")
     capsys.readouterr()
@@ -426,7 +426,7 @@ def test_scan_names_each_override_by_its_path(home, capsys):
 
 def test_scan_reports_and_removes_repo_overrides(home, tmp_path, capsys):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     root = tmp_path / "src"
     work = repo_with_remote(root, "work", "git@github.com:corp-org/app.git")
     stale = repo_with_remote(root, "stale", "git@github.com:someone/app.git")
@@ -472,7 +472,7 @@ def test_scan_reports_and_removes_repo_overrides(home, tmp_path, capsys):
 
 def test_scan_json(home, tmp_path, capsys):
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     root = tmp_path / "src"
     stale = repo_with_remote(root, "stale", "git@github.com:someone/app.git")
     git(stale, "config", "user.email", "old@personal.test")
@@ -502,7 +502,7 @@ def test_scan_json(home, tmp_path, capsys):
 def test_scan_fix_keeps_the_only_identity(home, tmp_path, capsys):
     """Without the repo's own email nothing would set one; removing it would leave git unable to commit."""
     write_config(home, CONFIG.split("[[identity]]")[0].replace('name = "Personal Me"\nemail = "me@personal.test"\n', ""))
-    run("apply", "-y")
+    apply_files()
     repo = repo_with_remote(tmp_path / "src", "app", None)
     git(repo, "config", "user.email", "me@here.test")
     assert run("scan", "--fix", "-y", str(tmp_path / "src")) == 0
@@ -523,7 +523,7 @@ def test_scan_owner_of_urls():
 def test_scan_suggestion_keeps_identity_through_fix(home, tmp_path, capsys):
     """Paste the suggested block, apply, fix: the repo commits as before, now from gitpro."""
     cfg = write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     root = tmp_path / "src"
     old = repo_with_remote(root, "old", "git@gitlab.side.test:side/app.git")
     git(old, "config", "user.email", "me@side.test")
@@ -534,24 +534,24 @@ def test_scan_suggestion_keeps_identity_through_fix(home, tmp_path, capsys):
     git(twin, "config", "user.email", "me@twin.test")
     capsys.readouterr()
 
-    assert run("scan", "--suggest", str(root)) == 0
-    assert "# side is in another block too: an identity matches by owner, so keep only one" in capsys.readouterr().out
+    assert run("scan", "--json", str(root)) == 0
+    tomls = [b["toml"] for b in json.loads(capsys.readouterr().out)["suggestions"]]
+    assert any("# side is in another block too: an identity matches by owner, so keep only one" in t for t in tomls)
     subprocess.run(["rm", "-rf", str(twin)], check=True)
 
     assert run("scan", str(root)) == 0
     assert "to keep some of these identities instead: gitpro setup --add" in capsys.readouterr().out
-    assert run("scan", "--suggest", str(root)) == 0
-    out = capsys.readouterr().out
-    block = out[out.index("[[identity]]"):].split("\n\n")[0]
+    assert run("scan", "--json", str(root)) == 0
+    rep = json.loads(capsys.readouterr().out)
+    [block] = [b["toml"] for b in rep["suggestions"]]
     assert block == "\n".join([
         "[[identity]]", 'id = "side"', 'name = "Personal Me"', 'email = "me@side.test"', 'host = "gitlab.side.test"',
         'owners = ["side"]   # repos with this setting: side 1',
         "# also changes 1 other repo(s) of these owners to this email"])
-    assert "loose (no remote): no identity can match it; after fixing it uses Personal Me <me@personal.test>" in out
-    assert "dry run, nothing changed. Remove 2 settings from 2 repos" in out
+    assert rep["unmatched"] == [str(loose)]
 
     cfg.write_text(cfg.read_text() + "\n" + block + "\n")
-    assert run("apply", "-y") == 0
+    apply_files()
     assert run("scan", "--fix", "-y", str(root)) == 0
     assert git(old, "config", "--local", "user.email") == ""
     assert git(old, "config", "user.email") == "me@side.test"
@@ -568,7 +568,7 @@ def test_scan_tui_ticks_and_fixes(home, tmp_path):
     from gitpro.tui import ScanApp
 
     write_config(home, CONFIG)
-    run("apply", "-y")
+    apply_files()
     root = tmp_path / "src"
     for name in ("a", "b"):
         git(repo_with_remote(root, name, f"git@github.com:someone/{name}.git"), "config", "user.email", "old@x.test")

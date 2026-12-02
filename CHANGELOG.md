@@ -4,6 +4,65 @@ All notable changes to gitpro. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release notes for
 earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpro/releases).
 
+## 0.5.0 (2026-12-02)
+
+### Changed
+
+- One package: installing gitpro also installs the `llmpro` and `releasepro`
+  commands. Their code and history now live in this repository, in `llmpro/`
+  (0.1.4) and `releasepro/` (0.2.2), with their tags renamed to `llmpro-v…` and
+  `releasepro-v…`. Each keeps its own version in `--version`.
+- Python 3.11 or newer, as llmpro needs; 3.9 and 3.10 are no longer supported.
+  The `tomli` dependency is gone.
+- Old names that stay as aliases: `unpin` runs `pin --remove`, `lost` runs
+  `scan --lost` (`--offline` is dropped), `check` without `--repo`,
+  `--policy` or `--range` runs `setup -n`, `apply` runs `setup -n` (or
+  `setup` with `-y`), and `audit --rewrite` runs `audit --fix`. `apply`
+  without `-y` now only previews.
+- The reflog message of a rewrite is now `gitpro audit --fix`.
+
+### Removed
+
+The commands, flags and MCP tools deprecated in 0.4.0. A removed command exits
+2 and names what to use (with `--json`, as the error).
+
+- `init`: use `gitpro setup`. `discover`: use `gitpro setup PATH`.
+- `plan`: use `gitpro setup -n`. `doctor`: use `gitpro setup -n` and
+  `gitpro why`. `which`: use `gitpro why --json`.
+- `devcontainer`: use the VS Code command "Set up devcontainer pin".
+- `agent`, `agent status`: use `gitpro setup -n`. `agent install` and
+  `mcp install`: use `gitpro setup --agent NAME`.
+- `keys --generate`: use `gitpro setup`. `keys --no-passphrase`: use
+  `gitpro setup --no-passphrase`.
+- `lost --only`, `lost --online` and `lost --stale-days`: use
+  `gitpro scan --lost`.
+- `scan --suggest`: use `gitpro setup --add PATH`. `setup --write`: use
+  `gitpro setup`. `guard install` without `--repo`: use `gitpro setup`.
+- `preflight`, `run`, `operation-status`, `operation-reconcile` and `change`:
+  nothing replaces them.
+- MCP tools: `which_identity` and `check_commit` (use `why`), `identities`
+  (use `setup`), `lost` (use `scan` with `lost: true`), `env_for` (use `env`),
+  `draft_report` (use `report`), and `preflight`, `operation_status`,
+  `reconcile_operation`, `propose_change`, `change_status`, `apply_change`,
+  `recover_change` and `run_operation` (nothing replaces them). Every tool
+  is read-only. `mcp --allow-execution` and `--approval-policy` are accepted
+  and do nothing, so old registrations still start.
+- The capabilities `agent.install`, `agent.status`, `approval-policy.v1`,
+  `change-apply.v1`, `change-approve.v1`, `change-propose.v1`,
+  `change-recover.v1`, `change-status.v1`, `check.json`, `devcontainer`,
+  `devcontainer.write`, `discover`, `doctor`, `init.discover`, `lost`,
+  `lost.online`, `mcp.install`, `operation-reconcile.v1`,
+  `operation-status.v1`, `preflight.v1`, `run.v1` and `which.json`.
+  `deprecations.v1` stays.
+
+### Upgrading
+
+- If you installed `llmpro` or `releasepro` with pipx on their own, remove them
+  first (`pipx uninstall llmpro releasepro`); otherwise pipx leaves their old
+  commands in place of the new ones and lists them as "symlink missing or
+  pointing to unexpected location". If that has happened, uninstall them, then
+  run `pipx install --force gitpro` to link the new ones.
+
 ## 0.4.6 (2026-11-06)
 
 ### Added

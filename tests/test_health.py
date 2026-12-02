@@ -468,7 +468,10 @@ def test_auth_without_ssh(home, cfg, fakes, capsys, monkeypatch):
 
 
 def test_parse_greeting():
-    from gitpro.health import parse_greeting
+    from gitpro.health import _greeting
+
+    def parse_greeting(text):
+        return _greeting(text)[:2]
     assert parse_greeting(HI) == ("github", "me-work")
     assert parse_greeting("Welcome to GitLab, @jane.doe!") == ("gitlab", "jane.doe")
     assert parse_greeting("authenticated via ssh key.\n\nYou can use git to connect to Bitbucket. "
@@ -583,33 +586,15 @@ def test_no_keys_configured(home, cfg, fakes, capsys):
     assert "no SSH keys configured" in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------- doctor (16) with the real module
+# ---------------------------------------------------------------- check_keys with the real module
 
-def test_doctor_uses_real_health(home, cfg, fakes, capsys):
+def test_check_keys_summary(home, cfg, fakes):
     import gitpro.health as health
     setup(cfg, home, NOPASS_CONFIG)
     data = health.check_keys(_load(home), online=False, announce=False, home=home)
     assert data["summary"] == "2 keys · 1 without passphrase" and data["status"] == "warning"
     assert "command" not in data
-    rc = run("doctor", "--json")
-    out = capsys.readouterr()
-    s = {x["name"]: x for x in json.loads(out.out)["sections"]}
-    assert s["keys"]["status"] == "warning" and "1 without passphrase" in s["keys"]["summary"]
-    assert any("~/.ssh/id_nopass: no passphrase" in json.dumps(p) for p in s["keys"]["problems"])
-    assert s["forge"]["status"] == "skipped"
-    assert rc in (0, 1)
-
-
-def test_doctor_online_announces_once(home, cfg, fakes, capsys):
-    setup(cfg, home, ONLINE_CONFIG)
-    with_gh(fakes, gh_row("id_work") + gh_row("id_personal"))
-    ssh_says(fakes, {"git@github.com": [1, HI]})
-    run("doctor", "--json", "--online")
-    out = capsys.readouterr()
-    s = {x["name"]: x for x in json.loads(out.out)["sections"]}
-    assert (out.err + out.out).count("online: asking") <= 1
-    assert isinstance(s["keys"]["summary"], str) and isinstance(s["forge"]["summary"], str)
-    assert TOKEN not in out.out + out.err
+    assert any("~/.ssh/id_nopass: no passphrase" in json.dumps(p) for p in data["problems"])
 
 
 def _load(home):

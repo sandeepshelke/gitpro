@@ -36,8 +36,9 @@ def test_the_version_is_written_once():
 
 
 def test_pyproject_reads_the_version_file():
+    """llmpro ships inside the gitpro package (0.5.0): the package version is gitpro's, llmpro's is its own."""
     hatch = tomllib.loads((ROOT.parent / 'pyproject.toml').read_text())['tool']['hatch']['version']
-    assert hatch['path'] == 'src/llmpro/VERSION'
+    assert hatch['path'] == 'src/gitpro/VERSION'
     assert re.match(hatch['pattern'], VERSION_FILE.read_text())['version'] == version()
 
 

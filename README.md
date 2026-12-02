@@ -19,8 +19,8 @@ personal keys, or keep finding the wrong email on your commits.
 
 ## Try it
 
-Requires **Linux or macOS**, Git **2.36+**, Python **3.9+** and OpenSSH.
-Install from [PyPI](https://pypi.org/project/gitpro/) with pipx.
+Requires **Linux or macOS**, Git **2.36+**, Python **3.11+** and OpenSSH.
+Install from [PyPI](https://pypi.org/project/gitpro/) with pipx. It also installs [`llmpro`](llmpro/README.md) and [`releasepro`](releasepro/README.md) (llmpro is tested on Linux only).
 
 ```sh
 pipx install gitpro

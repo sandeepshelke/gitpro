@@ -1,9 +1,11 @@
-"""Package 10: the agent hook (`gitpro agent-check`) and its installer (`gitpro agent ...`).
+"""Package 10: the agent hook (`gitpro agent-check`), its installer (agents.install, which gitpro setup --agent
+calls; `agent install` was removed in 0.5.0) and `gitpro agent uninstall`.
 
 Every settings.json test runs against the temp HOME from the `home` fixture, never the real ~/.claude.
 """
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
@@ -17,6 +19,7 @@ import pytest
 
 from conftest import TIMEOUT, git, repo_with_remote, run
 from gitpro import agents
+from gitpro.args import guarded
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK_URL = "git@github.com:corp-org/app.git"
@@ -274,7 +277,7 @@ def test_hot_entry_point_routes_agent_check(repos, monkeypatch, capsys):
     assert deny_reason(capsys.readouterr().out)
 
 
-# ---------------------------------------------------------------- 11-14: install / uninstall / status
+# ---------------------------------------------------------------- 11-13: install / uninstall
 
 def settings(home):
     return home / ".claude/settings.json"
@@ -285,8 +288,20 @@ def gitpro_hooks(obj):
             if "gitpro agent-check" in h.get("command", "")]
 
 
+def install(*argv: str) -> int:
+    """agents.install as gitpro setup --agent calls it (-y); argv sets --agent, --scope, --experimental and --json."""
+    p = argparse.ArgumentParser()
+    p.add_argument("--agent", default="claude")
+    p.add_argument("--scope", default="user")
+    p.add_argument("--experimental", action="store_true")
+    p.add_argument("--json", action="store_true")
+    args = p.parse_args(argv)
+    args.__dict__.update(home=Path.home(), yes=True, write=True, dry_run=False, command="agent install")
+    return guarded(agents.install, args)
+
+
 def test_install_into_empty_home(home, capsys):  # 11
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     out = capsys.readouterr().out
     assert "→ plugin users already have this hook" in out and "✓ installed" in out and "↩ undo: sh " in out
     obj = json.loads(settings(home).read_text())
@@ -295,7 +310,7 @@ def test_install_into_empty_home(home, capsys):  # 11
     [hook] = entry["hooks"]
     assert hook["type"] == "command" and hook["timeout"] == 10
     assert "command -v gitpro" in hook["command"] and "gitpro agent-check --agent claude" in hook["command"]
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     assert "✓ already installed, nothing to do" in capsys.readouterr().out
     assert len(gitpro_hooks(json.loads(settings(home).read_text()))) == 1
 
@@ -307,7 +322,7 @@ def test_install_merges_and_undo_restores(home, capsys):  # 11
         "env": {"A": "1"}}, indent=4) + "\n"
     settings(home).parent.mkdir()
     settings(home).write_text(original)
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     out = capsys.readouterr().out
     obj = json.loads(settings(home).read_text())
     assert obj["model"] == "x" and obj["env"] == {"A": "1"} and obj["hooks"]["Stop"]
@@ -327,19 +342,21 @@ def test_install_refuses_bad_files(home, capsys):  # 12
                       ("[]\n", "not a JSON object"),
                       ('{"hooks": {"PreToolUse": {}}}', "hooks.PreToolUse")):
         settings(home).write_text(text)
-        assert run("agent", "install", "-y") == 2
+        assert install() == 2
         assert msg in capsys.readouterr().err
         assert settings(home).read_text() == text
     assert not (home / ".local/state/gitpro").exists() or not list((home / ".local/state/gitpro").iterdir())
 
 
-def test_install_needs_yes_without_terminal(home, capsys):
-    assert run("agent", "install") == 0
+def test_uninstall_needs_yes_without_terminal(home, capsys):
+    assert install() == 0
+    capsys.readouterr()
+    assert run("agent", "uninstall") == 0
     assert "Dry run" in capsys.readouterr().out
-    assert not settings(home).exists()
-    assert run("agent", "install", "--json") == 0
+    assert len(gitpro_hooks(json.loads(settings(home).read_text()))) == 1
+    assert run("agent", "uninstall", "--json") == 0
     assert json.loads(capsys.readouterr().out)["dry_run"] is True
-    assert not settings(home).exists()
+    assert len(gitpro_hooks(json.loads(settings(home).read_text()))) == 1
 
 
 def test_project_scope(home, tmp_path, monkeypatch, capsys):  # 12, 15c
@@ -347,7 +364,7 @@ def test_project_scope(home, tmp_path, monkeypatch, capsys):  # 12, 15c
     monkeypatch.chdir(repo)
     exclude = repo / ".git/info/exclude"
     before = exclude.read_text() if exclude.exists() else None
-    assert run("agent", "install", "--scope", "project", "-y") == 0
+    assert install("--scope", "project") == 0
     out = capsys.readouterr().out
     local = repo / ".claude/settings.local.json"
     assert len(gitpro_hooks(json.loads(local.read_text()))) == 1
@@ -366,21 +383,21 @@ def test_project_scope_already_ignored(home, tmp_path, monkeypatch, capsys):  # 
     exclude = repo / ".git/info/exclude"
     before = exclude.read_bytes() if exclude.exists() else None
     monkeypatch.chdir(repo)
-    assert run("agent", "install", "--scope", "project", "-y") == 0
+    assert install("--scope", "project") == 0
     assert "→ added" not in capsys.readouterr().out
     assert (exclude.read_bytes() if exclude.exists() else None) == before
 
 
 def test_project_scope_needs_a_repo(home, tmp_path, monkeypatch, capsys):
     monkeypatch.chdir(tmp_path)
-    assert run("agent", "install", "--scope", "project", "-y") == 2
+    assert install("--scope", "project") == 2
     assert "not a git repository" in capsys.readouterr().err
 
 
 def test_uninstall(home, capsys):  # 13
     settings(home).parent.mkdir()
     settings(home).write_text(json.dumps({"model": "x"}) + "\n")
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     assert run("agent", "uninstall", "-y") == 0
     assert "✓ removed" in capsys.readouterr().out
     assert json.loads(settings(home).read_text()) == {"model": "x"}
@@ -389,7 +406,7 @@ def test_uninstall(home, capsys):  # 13
     # other PreToolUse hooks stay, only gitpro's goes
     keep = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "mine.sh"}]}]}}
     settings(home).write_text(json.dumps(keep))
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     capsys.readouterr()
     assert run("agent", "uninstall", "-y", "--json") == 0
     data = json.loads(capsys.readouterr().out)
@@ -398,48 +415,10 @@ def test_uninstall(home, capsys):  # 13
 
 
 def test_install_json(home, capsys):
-    assert run("agent", "install", "-y", "--json") == 0
+    assert install("--json") == 0
     data = json.loads(capsys.readouterr().out)
     assert data == {"ok": True, "command": "agent install", "file": str(settings(home)), "changed": True,
                     "backup": None, "undo": data["undo"]} and Path(data["undo"]).exists()
-
-
-def test_status_json(home, tmp_path, monkeypatch, capsys):  # 14
-    repo = repo_with_remote(tmp_path, "proj", WORK_URL)
-    monkeypatch.chdir(repo)
-    monkeypatch.setitem(sys.modules, "gitpro.guard", None)          # guard not in this build
-    assert run("agent", "status", "--json") == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["ok"] and data["command"] == "agent status" and data["mode"] == "block"
-    assert data["agents"]["claude"] == {"user": None, "project": None, "plugin": None, "experimental": False}
-    assert data["agents"]["cursor"]["experimental"] is True and data["agents"]["gemini"]["experimental"] is True
-    assert data["guard_installed"] is None
-    run("agent", "install", "-y")
-    run("agent", "install", "--scope", "project", "-y")
-    obj = json.loads(settings(home).read_text())
-    settings(home).write_text(json.dumps({**obj, "enabledPlugins": {"gitpro@gitpro": True}}))
-    capsys.readouterr()
-    assert run("agent", "status", "--json") == 0
-    claude_ = json.loads(capsys.readouterr().out)["agents"]["claude"]
-    assert claude_ == {"user": str(settings(home)), "project": str(repo / ".claude/settings.local.json"),
-                       "plugin": "gitpro@gitpro", "experimental": False}
-
-
-def test_status_text_and_guard_stub(home, cfg, monkeypatch, capsys):  # 14
-    stub = types.ModuleType("gitpro.guard")
-    stub.status = lambda: {"installed": "global"}
-    monkeypatch.setitem(sys.modules, "gitpro.guard", stub)
-    from conftest import DEFAULT_CONFIG
-    cfg(DEFAULT_CONFIG + '\n[agents]\nhook = "warn"\n', apply=False)
-    assert run("agent", "status") == 0
-    out = capsys.readouterr().out
-    assert "agents:   [agents] hook = warn" in out
-    assert re.search(r"claude +hook: not installed", out)
-    assert "cursor   not installed (experimental) → gitpro agent install --agent cursor --experimental" in out
-    assert "codex    no pre-tool hook; covered by the git guard (installed) and MCP" in out
-    stub.status = lambda: {"installed": "none"}
-    assert run("agent", "status", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["guard_installed"] is False
 
 
 # ---------------------------------------------------------------- 15: plugin files
@@ -506,7 +485,7 @@ def test_tokeniser_details():
 
 # ---------------------------------------------------------------- 15b: gitpro on PATH
 
-def test_status_warns_when_sh_cannot_find_gitpro(home, fake_bin, capsys):  # 15b
+def test_install_uses_login_shell_path(home, fake_bin, capsys):  # 15b
     fake_gitpro = fake_bin.path / "login-only" / "gitpro"
     fake_gitpro.parent.mkdir()
     fake_gitpro.write_text("#!/bin/sh\nexit 0\n")
@@ -517,11 +496,7 @@ if argv[:1] == ["-lc"]:
     sys.exit(0)
 sys.exit(1)
 """)
-    assert run("agent", "status") == 0
-    err = capsys.readouterr().err
-    assert f"⚠ gitpro is not on PATH for sh (found by login shell at {fake_gitpro})" in err
-    assert "gitpro setup --agent claude rewrites the entry with the absolute path" in err
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     [hook] = gitpro_hooks(json.loads(settings(home).read_text()))
     assert str(fake_gitpro) in hook["command"] and "gitpro agent-check --agent claude" in hook["command"]
 
@@ -531,7 +506,7 @@ def test_reinstall_rewrites_a_stale_entry(home, capsys):
         {"type": "command", "command": "gitpro agent-check --agent claude", "timeout": 10}]}]}}
     settings(home).parent.mkdir()
     settings(home).write_text(json.dumps(stale))
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     [hook] = gitpro_hooks(json.loads(settings(home).read_text()))
     assert "command -v gitpro" in hook["command"]
 
@@ -617,11 +592,11 @@ def test_ignore_path_imports_no_git_machinery(home):  # 17 (time budget: no reso
 
 @pytest.mark.parametrize("agent", ["cursor", "gemini"])
 def test_experimental_install_needs_flag(home, capsys, agent):  # 18
-    assert run("agent", "install", "--agent", agent, "-y") == 2
+    assert install("--agent", agent) == 2
     err = capsys.readouterr().err
     assert f"✗ {agent} adapter is experimental; add --experimental" in err
     assert not (home / ".cursor").exists() and not (home / ".gemini").exists()
-    assert run("agent", "install", "--agent", agent, "--experimental", "-y") == 0
+    assert install("--agent", agent, "--experimental") == 0
     captured = capsys.readouterr()
     assert "⚠ experimental: field names unverified" in captured.err
     path = home / (".cursor/hooks.json" if agent == "cursor" else ".gemini/settings.json")
@@ -632,11 +607,11 @@ def test_experimental_install_needs_flag(home, capsys, agent):  # 18
 
 @pytest.mark.parametrize("agent", ["codex", "opencode"])
 def test_agents_without_hooks(home, capsys, agent):
-    assert run("agent", "install", "--agent", agent, "-y") == 0
+    assert install("--agent", agent) == 0
     err = capsys.readouterr().err
-    assert f"⚠ {agent} has no pre-tool hook; use the git guard (gitpro guard install)" in err
+    assert f"⚠ {agent} has no pre-tool hook; use the git guard ([guard] hooks = true, then gitpro setup)" in err
     assert not (home / ".claude").exists()
-    assert run("agent", "install", "--agent", agent, "-y", "--json") == 2       # JSON: an error, not success
+    assert install("--agent", agent, "--json") == 2       # JSON: an error, not success
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is False and "no pre-tool hook" in data["error"]
 
@@ -644,7 +619,7 @@ def test_agents_without_hooks(home, capsys, agent):
 def test_capabilities(capsys):
     assert run("--version", "--json") == 0
     caps = json.loads(capsys.readouterr().out)["capabilities"]
-    assert {"agent-check", "agent.install", "agent.status"} <= set(caps)
+    assert "agent-check" in caps and not {"agent.install", "agent.status"} & set(caps)
 
 
 # ---------------------------------------------------------------- QA (package 10 review): regressions found by QA
@@ -680,9 +655,9 @@ def test_qa_reinstall_keeps_user_empty_group(home, capsys):
     mine = {"matcher": "Write", "hooks": []}
     settings(home).parent.mkdir()
     settings(home).write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}))
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     capsys.readouterr()
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     assert "already installed" in capsys.readouterr().out
     groups = json.loads(settings(home).read_text())["hooks"]["PreToolUse"]
     assert mine in groups and len(gitpro_hooks({"hooks": {"PreToolUse": groups}})) == 1
@@ -718,7 +693,7 @@ def test_reinstall_dedupes_gitpro_entries(home, capsys):
                                      {"matcher": "Bash", "hooks": [dict(entry)]}]}}
     settings(home).parent.mkdir()
     settings(home).write_text(json.dumps(data))
-    assert run("agent", "install", "-y") == 0
+    assert install() == 0
     groups = json.loads(settings(home).read_text())["hooks"]["PreToolUse"]
     assert len(groups) == 1 and len(gitpro_hooks({"hooks": {"PreToolUse": groups}})) == 1
 
@@ -835,18 +810,16 @@ def test_config_alias_is_followed(repos, monkeypatch, capsys):
 
 
 def test_unknown_agent_and_experimental_order(home, capsys):
-    assert run("agent", "install", "--agent", "vim", "-y", "--json") == 2
+    assert install("--agent", "vim", "--json") == 2
     assert "unknown agent" in json.loads(capsys.readouterr().out)["error"]
-    assert run("agent", "install", "--agent", "vim", "-y") == 2
+    assert install("--agent", "vim") == 2
     assert "✗ unknown agent 'vim'" in capsys.readouterr().err
-    assert run("agent", "install", "--agent", "cursor", "-y") == 2
+    assert install("--agent", "cursor") == 2
     err = capsys.readouterr().err
     assert err.index("⚠ experimental: field names unverified") < err.index("✗ cursor adapter is experimental")
 
 
 def test_bypass_is_documented_for_humans(home, capsys):
-    assert run("agent", "status") == 0
-    assert "GITPRO_SKIP=1" in capsys.readouterr().out
     with pytest.raises(SystemExit):
         run("agent-check", "--help")
     assert "GITPRO_SKIP=1" in capsys.readouterr().out

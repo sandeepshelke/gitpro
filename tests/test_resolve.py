@@ -1,6 +1,7 @@
 """resolve: expected vs effective identity, matched by the same rule git uses (includeIf hasconfig)."""
 import json
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -459,7 +460,8 @@ sign = false
         subprocess.run(["git", "-C", str(repo), *argv], check=True, capture_output=True, timeout=60)
     assert "gpgsig " not in git(repo, "cat-file", "commit", "HEAD")
     assert "BEGIN SSH SIGNATURE" not in git(repo, "cat-file", "tag", "unsigned")
-    assert run("check") == 0
+    from gitpro import plan, setup
+    assert setup._changes(c, plan.Env(Path.home()), False) == []        # the Git and SSH files are up to date
 
 
 def test_git_dir_in_env_is_ignored(cfg, tmp_path, monkeypatch):  # 21

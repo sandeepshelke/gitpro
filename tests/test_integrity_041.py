@@ -94,12 +94,16 @@ def test_lost_redact_masks_what_forge_redact_masks_with_its_own_mask():
 # ---------------------------------------------------------------- 6: agent install --scope project ignores GIT_COMMON_DIR
 
 def test_agent_install_project_scope_ignores_a_foreign_git_common_dir(home, tmp_path, monkeypatch, capsys):
+    import argparse
+
+    from gitpro import agents
     repo = repo_with_remote(tmp_path, "proj", "git@github.com:corp-org/app.git")
     other = repo_with_remote(tmp_path, "other", "git@github.com:me/other.git")
     monkeypatch.chdir(repo)
     monkeypatch.setenv("GIT_COMMON_DIR", str(other / ".git"))   # as a hook of another repo would leave it
     before = (other / ".git/info/exclude").read_bytes() if (other / ".git/info/exclude").exists() else None
-    assert run("agent", "install", "--scope", "project", "-y") == 0
+    assert agents.install(argparse.Namespace(agent="claude", scope="project", home=home, json=False, yes=True,
+                                             write=True, experimental=True)) == 0
     assert ".claude/settings.local.json" in (repo / ".git/info/exclude").read_text().splitlines()
     after = (other / ".git/info/exclude").read_bytes() if (other / ".git/info/exclude").exists() else None
     assert after == before
@@ -160,17 +164,20 @@ def test_a_backup_is_synced(tmp_path, synced):
     assert bak.read_text() == "old" and synced == ["file"]
 
 
-def test_init_writes_the_config_atomically(home, monkeypatch, capsys):
+def test_setup_saves_the_config_atomically(home, monkeypatch):
+    from gitpro import setup
     target = home / ".config" / "gitpro.toml"
     real = os.fsync
 
     def interrupted(fd):
         raise KeyboardInterrupt
     monkeypatch.setattr(os, "fsync", interrupted)
-    assert run("init", "-y") != 0                       # interrupted
-    assert not target.exists() and not [p for p in target.parent.iterdir()]   # no truncated config, no temp file
+    with pytest.raises(KeyboardInterrupt):
+        setup._save(target, DEFAULT_CONFIG, None)
+    assert not target.exists() and not [p for p in target.parent.iterdir()]   # no truncated config, temp file or lock
     monkeypatch.setattr(os, "fsync", real)
-    assert run("init", "-y") == 0 and target.stat().st_size > 0
+    assert setup._save(target, DEFAULT_CONFIG, None) is None and target.read_text() == DEFAULT_CONFIG
     assert oct(target.stat().st_mode & 0o777) == "0o600"
-    capsys.readouterr()
-    assert run("init", "-y") == 0 and "already exists, left unchanged" in capsys.readouterr().out
+    with pytest.raises(config.ConfigError, match="changed during setup"):     # never overwrites what it did not see
+        setup._save(target, "[default]\n", None)
+    assert target.read_text() == DEFAULT_CONFIG

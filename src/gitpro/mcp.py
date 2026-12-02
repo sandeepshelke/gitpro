@@ -1,10 +1,8 @@
-"""`gitpro mcp`: read-only by default, with operator-opted-in agent operation execution.
+"""`gitpro mcp`: the read-only MCP server.
 
 The server speaks newline-delimited JSON-RPC 2.0 on stdin/stdout, by hand with the stdlib. Every tool
 runs with stdout redirected to stderr, so a stray print never corrupts the stream; responses go to the
-saved stdout handle. Preflight may explicitly opt into network reads. Execution tools require operator
-opt-in; persistent changes additionally require human approval or an operator-selected scoped policy.
-No tool records human approval or returns credential values.
+saved stdout handle. No tool changes anything or returns credential values.
 """
 from __future__ import annotations
 
@@ -18,18 +16,17 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
 from typing import Callable, Dict, IO, List, Optional, Tuple
 
-from . import __version__, commitcheck, deprecation
+from . import __version__, commitcheck
 from .config import ConfigError
-from .util import tilde as _shown
-from .operation_contract import REQUEST_SCHEMA, OperationError, unique_members
-from .change_contract import REQUEST_SCHEMA as CHANGE_REQUEST_SCHEMA
 
 PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")  # newest last
 STRUCTURED_SINCE = "2025-06-18"   # structuredContent only for clients at this version or newer
@@ -67,13 +64,10 @@ class RpcError(Exception):
 class Ctx:
     """What a tool gets besides its arguments: -c and the config, loaded on first use (per tools/call)."""
 
-    def __init__(self, cfg_path: Optional[Path] = None, allow_execution: bool = False,
-                 approval_policy: Optional[Path] = None):
+    def __init__(self, cfg_path: Optional[Path] = None):
         self.cfg_path = Path(cfg_path) if cfg_path else None
         self.home = Path.home().resolve()
         self._cfg = None
-        self.allow_execution = allow_execution
-        self.approval_policy = approval_policy
 
     def config(self):
         """The config; ConfigError when there is none or it is invalid."""
@@ -82,13 +76,6 @@ class Ctx:
             path, how = config.find(self.cfg_path, self.home)
             self._cfg = config.load_all(path, how)
         return self._cfg
-
-    def config_or_none(self):
-        try:
-            return self.config()
-        except ConfigError:
-            return None
-
 
 def _absolute(raw: str) -> Path:
     p = Path(raw).expanduser()
@@ -149,10 +136,6 @@ def _cli(command: str, argv: List[str], cfg_path: Optional[Path] = None) -> dict
 
 # ---------------------------------------------------------------- tools
 
-def tool_which(args: dict, ctx: Ctx) -> dict:
-    return _cli("which", ["--json", "--", str(_repo(args["path"]))])
-
-
 def tool_why(args: dict, ctx: Ctx) -> dict:
     from . import resolve
     resolve.require_git()
@@ -173,17 +156,6 @@ def tool_why(args: dict, ctx: Ctx) -> dict:
     return {"ok": rep.ok(), "command": "why", "repo": data.pop("repo"),
             "config": {"path": str(cfg.path), "how": cfg.how}, **data,
             "settings": cli.which_data(rep.repo)["settings"], "commit": commit}
-
-
-def tool_check_commit(args: dict, ctx: Ctx) -> dict:
-    from . import resolve
-    resolve.require_git()
-    repo = _repo(args["path"])
-    cfg = ctx.config()
-    rep = resolve.compare(repo, cfg, remote=args.get("remote"), home=ctx.home)
-    out = commitcheck.judge(rep, cfg, committer_email=args.get("committer_email"),
-                            author_email=args.get("author_email"), message=args.get("message"))
-    return {"ok": not out["problems"], "command": "check_commit", **out}
 
 
 def _capped(values) -> List[str]:
@@ -215,104 +187,6 @@ def tool_env(args: dict, ctx: Ctx) -> dict:
     return _cli("env", ["--json", "--shell", args.get("shell", "sh"), "--", str(repo)], ctx.cfg_path)
 
 
-def tool_preflight(args: dict, ctx: Ctx) -> dict:
-    from .operations import preflight
-    return preflight(args["request"], ctx.cfg_path, online=args.get("online", False))
-
-
-def tool_run_operation(args: dict, ctx: Ctx) -> dict:
-    from .operations import execute
-    return execute(args["request"], args["plan_token"], args["idempotency_key"], ctx.cfg_path,
-                   online=args.get("online", False), authorized=ctx.allow_execution)
-
-
-def tool_operation_status(args: dict, ctx: Ctx) -> dict:
-    from .operations import status
-    return status(args["idempotency_key"])
-
-
-def tool_propose_change(args: dict, ctx: Ctx) -> dict:
-    from .changes import propose
-    return propose(args["request"], ctx.cfg_path, policy_path=ctx.approval_policy)
-
-
-def tool_change_status(args: dict, ctx: Ctx) -> dict:
-    from .changes import status
-    return status(args["plan_id"])
-
-
-def tool_apply_change(args: dict, ctx: Ctx) -> dict:
-    from .changes import apply
-    return apply(args["plan_id"], authorized=ctx.allow_execution, raw=args.get("request"),
-                 policy_path=ctx.approval_policy, cfg_path=ctx.cfg_path)
-
-
-def tool_recover_change(args: dict, ctx: Ctx) -> dict:
-    from .changes import apply
-    return apply(args["plan_id"], authorized=ctx.allow_execution, recover=True)
-
-
-def tool_reconcile_operation(args: dict, ctx: Ctx) -> dict:
-    from .operation_reconcile import reconcile
-    return reconcile(args["idempotency_key"], online=args.get("online", False))
-
-
-LOST_KINDS = ("unpushed", "merged_gone", "stash", "dirty", "no_remote", "duplicate", "stale", "empty")  # offline
-
-
-def _scan_config(ctx: Ctx):
-    """(full config or None, its [scan] table or None), as `gitpro lost` reads them: a config whose other
-    tables are broken still gives its [scan]."""
-    from . import config
-    cfg = ctx.config_or_none()
-    if cfg is not None:
-        return cfg, getattr(cfg, "scan", None)
-    load_scan = getattr(config, "load_scan", None)
-    if load_scan is None:
-        return None, None
-    try:
-        path, _how = config.find(ctx.cfg_path, ctx.home)
-        return None, load_scan(path)
-    except ConfigError:
-        return None, None
-
-
-def _lost_roots(dirs: List[Path], scan_cfg) -> Tuple[List[Path], List[str], str]:
-    """(roots, exclude, roots_source) as `gitpro lost` picks them (03 §2.1, 02's scan.effective_roots)."""
-    try:
-        from .scan import effective_roots  # type: ignore[attr-defined]  (added by 02)
-    except ImportError:
-        effective_roots = None
-    if effective_roots is not None:
-        roots, exclude, source = effective_roots([str(d) for d in dirs], scan_cfg)
-        return [Path(r) for r in roots], list(exclude), str(source)
-    if dirs:
-        raw, source = [str(d) for d in dirs], "args"
-    elif scan_cfg is not None and getattr(scan_cfg, "roots", None):
-        raw, source = list(scan_cfg.roots), "config"
-    else:
-        raw, source = ["~"], "default"
-    out: List[Path] = []
-    for r in raw:
-        p = Path(r).expanduser().resolve()
-        if p not in out:
-            out.append(p)
-    return out, list(getattr(scan_cfg, "exclude", None) or ()), source
-
-
-def tool_lost(args: dict, ctx: Ctx) -> dict:
-    from . import lost  # type: ignore[attr-defined]
-    dirs = [_dir(r) for r in _capped(args.get("roots"))]
-    cfg, scan_cfg = _scan_config(ctx)
-    roots, exclude, source = _lost_roots(dirs, scan_cfg)
-    offline = getattr(lost, "OFFLINE_KINDS", LOST_KINDS)
-    kinds = set(args.get("only") or offline)      # a set: 03 tests membership and intersects it
-    stale = getattr(scan_cfg, "stale_days", None)
-    rep = lost.collect(roots, exclude, cfg, online=False, kinds=kinds,
-                       stale_days=int(stale) if stale else 180, roots_source=source)
-    return _envelope("lost", rep)
-
-
 _call_spec = commitcheck.call_spec
 GUARD_CODES = commitcheck.GUARD_CODES
 
@@ -329,19 +203,7 @@ def tool_audit(args: dict, ctx: Ctx) -> dict:
     return _envelope("audit", rep)
 
 
-def tool_identities(args: dict, ctx: Ctx) -> dict:
-    from . import config
-    cfg = ctx.config()
-    d = cfg.default
-    return {"ok": True, "command": "identities", "config": str(cfg.path),
-            "default": {"name": d.name, "email": d.email, "gh_account": d.gh_account,
-                        "glab_account": d.glab_account, "clone_dir": d.clone_dir, "sign": d.sign},
-            "identities": [{"id": i.id, "name": i.name, "email": i.email, "host": i.host, "owners": list(i.owners),
-                            "ssh_alias": i.ssh_alias, "gh_account": i.gh_account, "glab_account": i.glab_account,
-                            "clone_dir": i.clone_dir, "sign": config.signs(i, d)} for i in cfg.identities]}
-
-
-def tool_draft_report(args: dict, ctx: Ctx) -> dict:
+def tool_report(args: dict, ctx: Ctx) -> dict:
     """A redacted bug report and its prefilled issue url; nothing is sent, opened or recorded."""
     from . import report
     kind = args.get("kind", "bug")
@@ -379,23 +241,12 @@ COMMIT_PROPS = {"author_email": _string("the commit's author email (default: the
 PATH = _string("a directory inside the git repository (absolute, or relative to the server's directory)")
 
 
-LIVE = object()   # Tool.deprecated_use of a tool that is not deprecated
-
-
 class Tool:
     """One MCP tool; `fn(args, ctx) -> dict` is looked up per call, so tests can replace it."""
 
     def __init__(self, name: str, description: str, schema: dict, fn: Callable[[dict, Ctx], dict],
-                 module: Optional[str] = None, execution: bool = False, deprecated_use: object = LIVE):
+                 module: Optional[str] = None):
         self.name, self.description, self.schema, self.fn, self.module = name, description, schema, fn, module
-        self.execution = execution
-        self.deprecated_use = deprecated_use     # LIVE, or the replacement tool (None: nothing replaces it)
-        if self.deprecated:
-            self.description = deprecation.describe(deprecated_use, description)
-
-    @property
-    def deprecated(self) -> bool:
-        return self.deprecated_use is not LIVE
 
     def available(self) -> bool:
         """False when the module behind the tool is not installed (or blocked with sys.modules[...] = None)."""
@@ -409,36 +260,22 @@ class Tool:
 
     def listing(self) -> dict:
         return {"name": self.name, "description": self.description, "inputSchema": self.schema,
-                "annotations": ({**ANNOTATIONS, "readOnlyHint": False, "destructiveHint": True, "openWorldHint": True}
-                                if self.execution else {**ANNOTATIONS, "openWorldHint":
-                                                        self.name in ("preflight", "reconcile_operation")})}
+                "annotations": ANNOTATIONS}
 
 
 TOOLS: Dict[str, Tool] = {t.name: t for t in (
-    Tool("which_identity", "The git identity settings (user.name, user.email, signing, core.sshCommand) a repo "
-         "uses right now and where each comes from; same as `gitpro which --json`.",
-         _schema({"path": PATH}, ("path",)), tool_which, deprecated_use="why"),
     Tool("why", "Which gitpro identity a repo should use, which it really uses, why, and the fix command for "
          "every problem; same as `gitpro why --json`. Also gives the repo's git settings (`settings`) and answers "
          "\"would the guard block this commit?\" (`commit`; pass committer_email, author_email and message to "
          "judge a particular commit).",
          _schema({"path": PATH, "remote": _string("judge against this remote (name or url) instead of origin"),
                   **COMMIT_PROPS}, ("path",)), tool_why),
-    Tool("check_commit", "Would gitpro's guard block this commit? Judges the committer (default: the repo's "
-         "effective email) and author emails against the repo's identity and returns the reason and fix.",
-         _schema({"path": PATH, "remote": _string("judge against this remote (name or url) instead of origin"),
-                  **COMMIT_PROPS}, ("path",)), tool_check_commit, deprecated_use="why"),
     Tool("scan", "List repositories under the given roots (or only the given repos) and the identity git uses "
          "in each; never fixes anything. Same as `gitpro scan --json`; lost=true adds the `lost` member "
          "(unpushed branches, stashes, dirty trees and so on, as `gitpro scan --lost`).",
          _schema({"roots": _strings("directories to search (default: the configured roots)"),
                   "lost": {"type": "boolean", "description": "also report work that exists only here (--lost)"},
                   "repos": _strings("only these repositories, not the repos under them")}), tool_scan),
-    Tool("env_for", "Shell lines that set GH_TOKEN etc. for the repo's identity: the commands that fetch the "
-         "tokens, never their values. Same as `gitpro env --json`.",
-         _schema({"path": PATH, "shell": {"type": "string", "enum": ["sh", "fish", "pwsh"],
-                                          "description": "shell syntax (default: sh)"}}, ("path",)),
-         tool_env, "gitpro.envcmd", deprecated_use="env"),
     Tool("env", "Shell lines that set GH_TOKEN etc. for the repo's identity: the commands that fetch the "
          "tokens, never their values. Same as `gitpro env --json`.",
          _schema({"path": PATH, "shell": {"type": "string", "enum": ["sh", "fish", "pwsh"],
@@ -447,18 +284,11 @@ TOOLS: Dict[str, Tool] = {t.name: t for t in (
     Tool("setup", "What `gitpro setup` would do, without doing it (`setup -n --json`): the identities, what is "
          "already set up and what is pending. ok=false means something is pending, not an error. Never changes "
          "anything; show the user `gitpro setup` to run.", _schema({}), tool_setup),
-    Tool("lost", "Unpushed branches, stashes, dirty trees, repos without a remote and duplicate clones under "
-         "the roots (offline checks only). Same as `gitpro lost --json`.",
-         _schema({"roots": _strings("directories to search (default: the configured roots)"),
-                  "only": _strings("only these kinds", enum=list(LOST_KINDS))}), tool_lost, "gitpro.lost",
-         deprecated_use="scan"),
     Tool("audit", "Commits whose author or committer is not the repo's identity, and agent trailers; never "
          "rewrites. Same as `gitpro audit --json`.",
          _schema({"path": PATH, "range": _string("a git revision range (default: the unpushed commits)"),
                   "all": {"type": "boolean", "description": "every commit on the branch"}}, ("path",)),
          tool_audit, "gitpro.audit"),
-    Tool("identities", "The configured identities (name, email, host, owners, forge accounts, signing); no key "
-         "contents, no extra git settings.", _schema({}), tool_identities, deprecated_use="setup"),
     Tool("report", "Draft a redacted gitpro bug report (versions, a redacted why, the last crash or "
          "denial) and the prefilled GitHub issue URL. It never sends or opens anything. Show the user the draft "
          "and the URL and let them decide; for a security problem, give them security_url instead of an issue.",
@@ -466,46 +296,7 @@ TOOLS: Dict[str, Tool] = {t.name: t for t in (
                                          "description": "what to report (default: bug)"},
                   "message": {"type": "string", "minLength": 1, "maxLength": 2000,
                               "description": "what happened (redacted before it is used)"}}),
-         tool_draft_report),
-    Tool("draft_report", "Draft a redacted gitpro bug report (versions, a redacted why, the last crash or "
-         "denial) and the prefilled GitHub issue URL. It never sends or opens anything. Show the user the draft "
-         "and the URL and let them decide; for a security problem, give them security_url instead of an issue.",
-         _schema({"path": PATH, "kind": {"type": "string", "enum": ["bug", "crash", "denial"],
-                                         "description": "what to report (default: bug)"},
-                  "message": {"type": "string", "minLength": 1, "maxLength": 2000,
-                              "description": "what happened (redacted before it is used)"}}),
-         tool_draft_report, deprecated_use="report"),
-    Tool("preflight", "Versioned operation decision and state token for commit, push or GitHub PR creation. "
-         "Read-only; online=true explicitly permits account/destination reads. Ready is not authorization.",
-         _schema({"request": REQUEST_SCHEMA, "online": {"type": "boolean"}}, ("request",)), tool_preflight, deprecated_use=None),
-    Tool("operation_status", "Read the durable result of an idempotency key. Never executes or retries.",
-         _schema({"idempotency_key": _string("the original operation key")}, ("idempotency_key",)),
-         tool_operation_status, deprecated_use=None),
-    Tool("reconcile_operation", "Read-only inspection of recorded commit/push/PR intent versus current state. "
-         "Remote reads require online=true. Does not retry writes, change the ledger outcome or prove attribution.",
-         _schema({"idempotency_key": _string("the original operation key"), "online": {"type": "boolean"}},
-                 ("idempotency_key",)), tool_reconcile_operation, deprecated_use=None),
-    Tool("propose_change", "Read-only exact configuration/repair proposal. Does not record approval or change "
-         "target files. Reports coverage by the operator's startup policy; otherwise ask a human to review "
-         "its JSON with gitpro change approve --write in their terminal.",
-         _schema({"request": CHANGE_REQUEST_SCHEMA}, ("request",)), tool_propose_change, deprecated_use=None),
-    Tool("change_status", "Read the approval/apply/recovery status of a persistent change. Does not execute.",
-         _schema({"plan_id": _string("the complete change plan ID")}, ("plan_id",)), tool_change_status, deprecated_use=None),
-    Tool("apply_change", "Apply an exact persistent change with human approval or a covering operator policy. "
-         "Provide request only to obtain a scoped grant from the server's startup policy. Host authorization "
-         "is still required; clients cannot choose policies or approve themselves.",
-         _schema({"plan_id": _string("the complete plan ID"), "request": CHANGE_REQUEST_SCHEMA}, ("plan_id",)),
-         tool_apply_change, execution=True, deprecated_use=None),
-    Tool("recover_change", "Recover an interrupted approved change by restoring its recorded backups only "
-         "where current files match the planned before/after contents and modes. Never retries forward writes.",
-         _schema({"plan_id": _string("the interrupted approved plan ID")}, ("plan_id",)),
-         tool_recover_change, execution=True, deprecated_use=None),
-    Tool("run_operation", "EXECUTES a reviewed commit, push or GitHub PR operation; requires host/user approval. "
-         "Never edits identity configuration. Reuse the exact request, plan_token and idempotency_key for retries. "
-         "Unknown outcomes must be inspected, not retried under a new key.",
-         _schema({"request": REQUEST_SCHEMA, "plan_token": _string("the reviewed ready preflight token"),
-                  "idempotency_key": _string("stable unique operation key"), "online": {"type": "boolean"}},
-                 ("request", "plan_token", "idempotency_key")), tool_run_operation, execution=True, deprecated_use=None),
+         tool_report),
 )}
 
 
@@ -575,11 +366,8 @@ def _open_log(path: Path) -> IO[str]:
 class Server:
     """One client session: the negotiated version, the output handle, the optional log."""
 
-    def __init__(self, out: IO[str], cfg_path: Optional[Path], log: Optional[IO[str]] = None,
-                 allow_execution: bool = False, approval_policy: Optional[Path] = None):
+    def __init__(self, out: IO[str], cfg_path: Optional[Path], log: Optional[IO[str]] = None):
         self.out, self.cfg_path, self.log = out, cfg_path, log
-        self.allow_execution = allow_execution
-        self.approval_policy = approval_policy
         self.version = PROTOCOL_VERSIONS[-1]
 
     def note(self, arrow: str, text: str) -> None:
@@ -602,8 +390,8 @@ class Server:
         """The response to one line, or None (notifications, responses sent to us)."""
         self.note("←", line)
         try:
-            msg = json.loads(line, object_pairs_hook=unique_members)
-        except OperationError:
+            msg = json.loads(line, object_pairs_hook=_unique_members)
+        except DuplicateMember:
             return _error(None, PARSE_ERROR, "parse error: duplicate JSON member")
         except (ValueError, RecursionError):      # RecursionError: nesting deeper than the parser allows
             return _error(None, PARSE_ERROR, "parse error")
@@ -636,17 +424,11 @@ class Server:
             self.version = asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[-1]
             return {"protocolVersion": self.version, "capabilities": {"tools": {"listChanged": False}},
                     "serverInfo": {"name": "gitpro", "version": __version__},
-                    "instructions": (INSTRUCTIONS if not self.allow_execution else
-                                     "Execution tools are enabled. Obtain host/user approval before each write. "
-                                     "A preflight token checks state, not permission. apply_change and "
-                                     "recover_change additionally require recorded approval. apply_change can "
-                                     "use a covering operator startup policy, never a client-selected policy. "
-                                     "There is no approval tool. Other tools remain read-only.")}
+                    "instructions": INSTRUCTIONS}
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": [t.listing() for t in TOOLS.values()
-                              if t.available() and (not t.execution or self.allow_execution)]}
+            return {"tools": [t.listing() for t in TOOLS.values() if t.available()]}
         if method == "tools/call":
             return self.call(params)
         empty = {"resources/list": "resources", "resources/templates/list": "resourceTemplates",
@@ -658,7 +440,7 @@ class Server:
     def call(self, params: dict) -> dict:
         name = params.get("name")
         tool = TOOLS.get(name) if isinstance(name, str) else None
-        if tool is None or not tool.available() or (tool.execution and not self.allow_execution):
+        if tool is None or not tool.available():
             raise RpcError(INVALID_PARAMS, f"unknown tool: {name}")
         args = params.get("arguments")
         args = {} if args is None else args
@@ -666,9 +448,7 @@ class Server:
         print(f"gitpro mcp: tools/call {tool.name}", file=sys.stderr)   # the tool only, never its arguments
         try:
             with contextlib.redirect_stdout(sys.stderr):
-                obj = tool.fn(args, Ctx(self.cfg_path, self.allow_execution, self.approval_policy))
-            if tool.deprecated and isinstance(obj, dict) and not deprecation.silenced():
-                obj = {**obj, "deprecated": deprecation.field(tool.deprecated_use)}
+                obj = tool.fn(args, Ctx(self.cfg_path))
             return self.result(obj)
         except RpcError:
             raise
@@ -719,17 +499,29 @@ class Server:
         return out
 
 
+class DuplicateMember(ValueError):
+    pass
+
+
+def _unique_members(pairs: list) -> dict:
+    out: dict = {}
+    for key, value in pairs:
+        if key in out:
+            raise DuplicateMember(key)
+        out[key] = value
+    return out
+
+
 def _error(mid: object, code: int, message: str) -> dict:
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": message}}
 
 
-def serve(stdin: IO[str], stdout: IO[str], cfg_path: Optional[Path] = None, log: Optional[Path] = None,
-          allow_execution: bool = False, approval_policy: Optional[Path] = None) -> int:
+def serve(stdin: IO[str], stdout: IO[str], cfg_path: Optional[Path] = None, log: Optional[Path] = None) -> int:
     """Answer JSON-RPC lines from stdin on stdout until EOF; returns 0."""
     logf = _open_log(log) if log else None
     old = os.environ.get("GIT_TERMINAL_PROMPT")
     os.environ["GIT_TERMINAL_PROMPT"] = "0"
-    server = Server(stdout, cfg_path, logf, allow_execution, approval_policy)
+    server = Server(stdout, cfg_path, logf)
     try:
         while True:
             line = stdin.readline()
@@ -768,11 +560,27 @@ def _private_streams() -> Tuple[IO[str], IO[str]]:
             open(wfd, "w", encoding="utf-8", newline="\n"))
 
 
+@contextlib.contextmanager
+def _termination_signals():
+    """Let SIGTERM unwind like Ctrl-C."""
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+
+    def terminate(signum, frame):
+        raise KeyboardInterrupt
+
+    old = signal.signal(signal.SIGTERM, terminate)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, old)
+
+
 def cmd_mcp(args: argparse.Namespace) -> int:
-    from .operation_io import termination_signals
     stdin, stdout = _private_streams()
-    with termination_signals():
-        return serve(stdin, stdout, args.config, args.log, args.allow_execution, args.approval_policy)
+    with _termination_signals():
+        return serve(stdin, stdout, args.config, args.log)
 
 
 # ---------------------------------------------------------------- install / uninstall
@@ -923,7 +731,7 @@ def _edit(args: argparse.Namespace, removing: bool) -> int:
     from .args import fail, preview_only, preview_result
     from . import jsonfile, view
     if args.json and not args.yes and not preview_only(args):
-        return fail("--write --json needs -y (there is no confirmation in JSON mode)", args)
+        return fail("--json needs -y (there is no confirmation in JSON mode)", args)
     path, key, entry = _target(args)
     if args.agent == "claude" and not removing and not args.json:
         view.step("plugin users already have the server (the gitpro plugin ships .mcp.json)")
@@ -976,43 +784,6 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
     return _edit(args, removing=True)
 
 
-# ---------------------------------------------------------------- doctor
-
-def status_data(home: Path) -> dict:
-    """Which agents' user configs register the gitpro server; reads files only (never runs `claude`)."""
-    from . import jsonfile
-    home = Path(home)
-    found, problems = [], []
-    for agent in AGENTS:
-        path, key, entry = _user_target(agent, home)
-        try:
-            text = path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            continue
-        except OSError as e:
-            problems.append({"message": f"cannot read {_shown(path, home)} ({e.strerror})", "fix": "",
-                             "level": "warning"})
-            continue
-        try:
-            obj = json.loads(jsonfile.strip_jsonc(text)[0])
-        except ValueError:
-            problems.append({"message": f"{_shown(path, home)} is not valid JSON; {agent} cannot load its MCP "
-                                        "servers", "fix": f"fix {_shown(path, home)} by hand", "level": "warning"})
-            continue
-        servers = obj.get(key) if isinstance(obj, dict) else None
-        if isinstance(servers, dict) and _ours(servers.get("gitpro"), entry):
-            found.append({"agent": agent, "file": str(path)})
-    summary = ("mcp registered: " + ", ".join(f"{f['agent']} ({_shown(Path(f['file']), home)})" for f in found)
-               if found else "mcp not registered (optional: gitpro mcp install)")
-    return {"status": "warning" if problems else "ok", "summary": summary, "registered": found,
-            "problems": problems, "details": [f"mcp: {f['agent']} → {_shown(Path(f['file']), home)}" for f in found]}
-
-
-def doctor_section(ctx) -> dict:
-    data = status_data(ctx.home)
-    return {k: data[k] for k in ("status", "summary", "problems", "details")}
-
-
 # ---------------------------------------------------------------- CLI
 
 def register(sub, common, confirm) -> None:
@@ -1020,21 +791,17 @@ def register(sub, common, confirm) -> None:
     p = sub.add_parser("mcp", parents=[common],
                        help="run the read-only MCP server for AI assistants (stdio); gitpro setup --agent NAME registers it")
     p.add_argument("--log", type=Path, metavar="FILE", help="append every request and response to FILE (0600)")
-    p.add_argument("--allow-execution", action="store_true",
-                   help="expose operation and approved-change execution; the host must authorize each write")
-    p.add_argument("--approval-policy", type=Path, help="operator-selected scoped grants; never a client argument")
+    # the execution tools these opted into were removed in 0.5.0; accepted so old registrations still start
+    p.add_argument("--allow-execution", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--approval-policy", type=Path, help=argparse.SUPPRESS)
     p.set_defaults(func=cmd_mcp)
     actions = p.add_subparsers(dest="mcp_action", metavar="ACTION")
-    for name, func, text in (("install", cmd_install, "register the server with an AI assistant (backup + undo)"),
-                             ("uninstall", cmd_uninstall, "remove the registration (backup + undo)")):
+    for name, func, text in (("uninstall", cmd_uninstall, "remove the registration (backup + undo)"),):
         a = actions.add_parser(name, parents=[confirm], help=text)
         a.add_argument("--agent", choices=AGENTS, default="claude", help="which assistant (default: claude)")
         a.add_argument("--scope", choices=("user", "project"), default="user",
-                       help="user config (default) or the repo's tracked file (claude, copilot, cursor; needs --write)")
+                       help="user config (default) or the repo's tracked file (claude, copilot, cursor)")
         a.add_argument("--json", action="store_true", help="machine-readable output (needs -y)")
-        if name == "install":
-            a.add_argument("--force", action="store_true",
-                           help="replace a 'gitpro' server entry that is not gitpro's own")
         a.add_argument("--home", type=Path, default=Path.home(), help=argparse.SUPPRESS)
         a.set_defaults(func=func, command=f"mcp {name}")
-    capability("mcp", "mcp.install")
+    capability("mcp")

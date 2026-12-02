@@ -4,7 +4,7 @@ Round 7 (2026-10-23). A fix to the redactor (`redact.py`) and to part 1 of the c
 
 ## Facts
 
-- On 2026-10-23 a sync on mukti (0.1.2) was stopped by the store's pre-commit check. The new history file of a
+- On 2026-10-23 a sync on one machine (0.1.2) was stopped by the store's pre-commit check. The new history file of a
   Copilot CLI chat held a line from a phone app's logs: a JSON array of strings, with two of the person's
   secrets in it. Nothing was committed. The values are known here only by fingerprint (sha256, first 16 hex
   digits, as `check.fp`).
@@ -17,7 +17,7 @@ Round 7 (2026-10-23). A fix to the redactor (`redact.py`) and to part 1 of the c
 - A (`13727f3959eca93f`): 16 characters, letters and digits with two `%` that are not percent-encoding.
   Nothing around it says it is a secret, and no shape tells it from the random ids, hashes and nonces in the
   logs. The person says it is a secret.
-- A also sits in a tool output in another Claude Code chat on mukti, which the next sync imports.
+- A also sits in a tool output in another Claude Code chat on that machine, which the next sync imports.
 - The store has an allowlist, `.agentspro/allowlist.json`: `{fingerprint: reason}`, edited by the person.
 - `check.scan_patterns` serves part 1 and the collection from raw sources too (`check.py`, in
   `collect_text`), so a change there changes what is collected and needs `RULES_VERSION` raised: a full

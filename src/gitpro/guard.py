@@ -578,54 +578,6 @@ def cmd_status(args) -> int:
     return 0
 
 
-def doctor_section(ctx) -> dict:
-    """`gitpro doctor`: the guard's state from status(); never raises, no network."""
-    st = status(getattr(ctx, "home", None))
-    fix_install = f"{PROG} guard install"
-    if st.get("error"):
-        return {"status": "warning", "summary": f"could not read the guard state: {st['error']}",
-                "problems": [{"message": st["error"], "fix": f"{PROG} guard status", "level": "warning"}],
-                "details": []}
-    cfg = None
-    try:
-        cfg = getattr(ctx, "cfg", None)
-    except Exception:   # noqa: BLE001
-        pass
-    if st["installed"] != "global":
-        other = st.get("effective_hooks_path")
-        details = [f"core.hooksPath = {other} (not gitpro) → {chain_advice(other)}"] if other else []
-        if cfg is not None and getattr(getattr(cfg, "guard", None), "hooks", False):
-            return {"status": "warning", "summary": "not installed", "details": details,
-                    "problems": [{"message": "[guard] hooks = true but the hooks are not installed",
-                                  "fix": fix_install, "level": "warning"}]}
-        return {"status": "skipped", "summary": f"not installed → {fix_install}", "problems": [],
-                "details": details}
-    problems = []
-    try:
-        from . import plan
-        missing = chain_missing(cfg, plan.Env(Path(getattr(ctx, "home", None) or _home()))) if cfg else None
-    except Exception:   # noqa: BLE001
-        missing = None
-    if missing:
-        msg, _, fix = missing.partition(" → ")
-        problems.append({"message": msg, "fix": fix, "level": "warning"})
-    missing = [n for n, ok in st["hooks"].items() if not ok]
-    if missing:
-        problems.append({"message": f"hook scripts missing or not gitpro's: {', '.join(missing)}",
-                         "fix": fix_install, "level": "error"})
-    if not st["gitpro_bin"]:
-        problems.append({"message": "gitpro is not on PATH or in ~/.local/bin; the hooks check nothing",
-                         "fix": "put gitpro on PATH", "level": "warning"})
-    if st["system_hooks_path"]:
-        problems.append({"message": f"system gitconfig sets core.hooksPath = {st['system_hooks_path']}; the "
-                                    "global guard overrides it",
-                         "fix": chain_advice(st["system_hooks_path"]), "level": "warning"})
-    level = "error" if any(p["level"] == "error" for p in problems) else ("warning" if problems else "ok")
-    return {"status": level, "summary": f"installed (global), on_mismatch = {st['on_mismatch']}",
-            "problems": problems,
-            "details": [f"hooks: {st['hooks_dir']}", f"chain_to: {st['chain_to'] or '(none)'}"]}
-
-
 # ---------------------------------------------------------------- test
 
 def cmd_test(args) -> int:
@@ -740,15 +692,6 @@ def check_foreign(cfg, home: Path) -> None:
                           f"{chain_advice(h['value'])}, then re-run")
 
 
-def _check_applied(env) -> None:
-    from . import plan, render
-    managed = env.home / plan.MANAGED_GITCONFIG
-    gitconfig = env.home / ".gitconfig"
-    ok = managed.is_file() and gitconfig.is_file() and render.has_block(gitconfig.read_text())
-    if not ok:
-        raise ConfigError(f"the gitpro config is not applied yet; run {PROG} apply first")
-
-
 def _backup_lines(changes, state: Path) -> List[str]:
     """Undo lines that put each changed file back: copies of the old contents go into state/<dir>."""
     lines = []
@@ -786,61 +729,6 @@ def _show_changes(changes, home: Path) -> None:
             note = f"        (+ include ~/{GUARD_GITCONFIG})" if c.action != "remove" and \
                 GUARD_GITCONFIG in (c.new or "") else f"        (- include ~/{GUARD_GITCONFIG})"
         print(f"  {c.action:7} {tilde(c.path)}{note}")
-
-
-def cmd_install(args) -> int:
-    _need_yes_for_json(args)
-    if getattr(args, "repo", None):
-        return _install_repo(args)
-    from . import config, files, jsonout, plan, render, resolve, undo
-    from .args import preview_only, preview_result
-    resolve.require_git()
-    env = _env(args)
-    path, how = config.find(args.config, env.home)
-    cfg = config.load_all(path, how)
-    check_chain_to(cfg, env)
-    check_foreign(cfg, env.home)
-    _check_applied(env)
-    managed = env.home / plan.MANAGED_GITCONFIG
-    for t in plan.guard_targets(cfg, env):
-        if t.path.exists() and not render.is_generated(t.path.read_text(errors="replace")):
-            raise ConfigError(f"{t.path} exists and was not written by gitpro; move it away and re-run")
-    changes = files.diff(plan.guard_targets(cfg, env) + [plan.Target(managed, render.with_guard_include(
-        managed.read_text(), plan.guard_include(env), plan.guard_manifest(env)))], [])
-    as_json = getattr(args, "json", False)
-    if preview_only(args):
-        if not as_json:
-            _show_changes(changes, env.home)
-        return preview_result(args, "guard install", {
-            "changes": [{"action": c.action, "path": str(c.path)} for c in changes], "undo": None})
-    if not changes:
-        if as_json:
-            jsonout.emit("guard install", {"changes": [], "undo": None})
-        else:
-            print("✓ guard already installed; nothing to change")
-        return 0
-    if not as_json:
-        _show_changes(changes, env.home)
-        n_files = sum(1 for c in changes if c.path != managed)
-        n_upd = len(changes) - n_files
-        if not _confirm(f"install guard hooks ({n_files} files, {n_upd} change{'s' * (n_upd != 1)})?", args.yes):
-            from . import view
-            view.aborted()
-            return 1
-    lines = _backup_lines(changes, undo.state_dir())
-    lines.append(f"rmdir {shlex.quote(str(env.home / HOOKS_DIR))} 2>/dev/null || true   # only when empty")
-    script = undo.write("guard install", lines, what="guard install")
-    files.apply(changes)
-    if as_json:
-        jsonout.emit("guard install", {"changes": [{"action": c.action, "path": str(c.path)} for c in changes],
-                                       "undo": str(script)})
-        return 0
-    from . import view
-    view.ok(f"guard installed; test it: {PROG} guard test")
-    print(f"↩ undo: {PROG} guard uninstall   (or: sh {undo.tilde(script)})")
-    view.step(f"'{PROG} apply' keeps these hooks; {PROG} guard uninstall removes them "
-              "(or set [guard] hooks = true to make the TOML the source of truth)")
-    return 0
 
 
 def cmd_uninstall(args) -> int:
@@ -989,7 +877,8 @@ def _repo_plan(top: Path, common: Path, hooks: Path) -> Tuple[List[Tuple[str, Pa
     return out, skipped
 
 
-def _install_repo(args) -> int:
+def cmd_install(args) -> int:
+    """`guard install --repo DIR`; the global hooks come from gitpro setup with [guard] hooks = true."""
     _need_yes_for_json(args)
     from . import files, jsonout, undo
     from .args import preview_only, preview_result
@@ -1130,10 +1019,10 @@ def _leaf(gs, name: str, help_: str, **kw) -> argparse.ArgumentParser:
 
 def add_arguments(p: argparse.ArgumentParser) -> None:
     gs = p.add_subparsers(dest="guard_command", metavar="SUBCOMMAND")
-    for name, help_, func in (("install", "install the guard hooks (global, or --repo for one repo)", cmd_install),
+    for name, help_, func in (("install", "add the guard block to one repo's own hook files (--repo)", cmd_install),
                               ("uninstall", "remove the guard hooks", cmd_uninstall)):
         sp = _leaf(gs, name, help_)
-        sp.add_argument("--repo", type=Path, metavar="PATH",
+        sp.add_argument("--repo", type=Path, metavar="PATH", required=name == "install",
                         help="only this repo: add the guard block to its own hook files")
         sp.add_argument("--json", action="store_true", help="machine-readable output (needs -y)")
         sp.set_defaults(func=func)

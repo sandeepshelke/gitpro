@@ -18,7 +18,7 @@ function git(args: string[]): string {
 
 export async function run(api: Api): Promise<void> {
   const home = env("GI_HOME");
-  assert.ok(api.caps.has("lost"), `gitpro ${api.caps.version} has no 'lost'`);
+  assert.ok(api.caps.has("scan.lost"), `gitpro ${api.caps.version} has no 'scan.lost'`);
   const work = path.join(home, "lostwork");
   const bare = path.join(home, ".lost-remote.git"); // hidden: never found as a repo itself
   const repo = path.join(work, "app");

@@ -5,7 +5,6 @@ from typing import Callable
 
 from rich.console import Console
 from rich.prompt import Confirm
-from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
@@ -57,7 +56,7 @@ def source(src: str) -> str:
     return {"repo": "set in the repo", "pin": "pinned in the repo", "": "nowhere"}.get(src, src)
 
 
-def scan(rep: dict, show: Callable[[str], str], *, verbose: bool, suggest: bool, fix: bool, prog: str,
+def scan(rep: dict, show: Callable[[str], str], *, verbose: bool, fix: bool, prog: str,
          again: str, exact: bool) -> None:
     """again: the command to run the fix for the same directories; exact: rep['roots'] are the repos themselves."""
     out = console()
@@ -117,20 +116,7 @@ def scan(rep: dict, show: Callable[[str], str], *, verbose: bool, suggest: bool,
         out.print()
         out.print(tree)
 
-    if suggest:
-        out.print(f"\nTo keep an identity, paste its block into your config and run '{prog} apply' before the fix.")
-        out.print("An identity applies to every repo of its owners.")
-        for s in rep["suggestions"]:
-            out.print()
-            if out.is_terminal:
-                out.print(Syntax(s["toml"], "toml", theme="ansi_dark", background_color="default"))
-            else:
-                out.print(s["toml"], markup=False, soft_wrap=True)
-        for path in rep["unmatched"]:
-            r = next(o for o in over if o["path"] == path)
-            out.print(f"\n# {show(path)} ({r['owner']}): no identity can match it; after fixing it uses {who(r['after'])}",
-                      markup=False, soft_wrap=True)
-    elif rep["suggestions"] and not fix:
+    if rep["suggestions"] and not fix:
         out.print(Text(f"\nto keep some of these identities instead: {prog} setup --add", style="dim"), soft_wrap=True)
 
     if not fix:

@@ -11,7 +11,8 @@ import type * as vscode from "vscode";
 import type { Cli } from "./cli";
 import { settingsCall } from "./capabilities";
 
-/** The initializeCommand, line for line as gitpro's devcontainer.LINE (tests/test_devcontainer.py checks it). */
+/** The initializeCommand. gitpro's devcontainer module, which printed the same line, went in 0.5.0; this is now the
+ * only copy (src/test/devcontainer.test.ts checks it). */
 export const LINE = [
   "command true || exit 0",
   "# runs 'gitpro pin' on hosts that have gitpro, else nothing (line 1 stops Windows cmd)",
@@ -21,10 +22,10 @@ export const LINE = [
   "GITPRO_PATH",
 ].join("\n");
 
-/** gitpro's devcontainer.NOTE: ends the Show view, as it ends the printed snippet. */
+/** Ends the Show view (it ended the snippet `gitpro devcontainer` printed before 0.5.0). */
 export const NOTE = "initializeCommand runs on the host before the container starts. On Linux, macOS and WSL this line runs gitpro pin when gitpro is installed and does nothing otherwise; on Windows (cmd.exe) its first line exits 0, so a colleague without gitpro is not affected and the container still starts (the build log then shows \"'command' is not recognized as an internal or external command\", which is harmless).";
 
-/** gitpro's devcontainer.MERGED: said when the user's string or array command moves into the object form. */
+/** Said when the user's string or array command moves into the object form. */
 export const MERGED = "your command now runs alongside gitpro pin (in parallel); its output appears when it finishes";
 
 export const CANDIDATES = [".devcontainer/devcontainer.json", ".devcontainer.json"];

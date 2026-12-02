@@ -34,7 +34,7 @@ import sys
 from pathlib import Path
 from typing import Dict, Iterator, Optional, Tuple
 
-from . import __version__, config, deprecation, jsonout
+from . import __version__, config, jsonout
 from .args import CAPABILITIES, ask as _confirm, capability, common, confirm, dry_run, fail, guarded, preview_only, preview_result
 from .util import sh_tilde as _sh
 
@@ -45,19 +45,13 @@ PROG = "gitpro"
 EXTENSIONS = [
     "gitpro.agents",        # 10: agent-check, agent
     "gitpro.audit",         # 08: audit
-    "gitpro.changes",       # approved persistent agent changes
     "gitpro.clone",         # 07: clone
     "gitpro.completion",    # 16: completion
-    "gitpro.devcontainer",  # 13: devcontainer
-    "gitpro.discover",      # 04: discover, init --discover
-    "gitpro.doctor",        # 16: doctor
     "gitpro.envcmd",        # 12: env
     "gitpro.forge",         # 05: forge (01 ships the module; 05 adds the command)
     "gitpro.guard",         # 06: guard
     "gitpro.health",        # 09: auth, keys --health/--upload
-    "gitpro.lost",          # 03: lost
     "gitpro.mcp",           # 11: mcp
-    "gitpro.operations",    # versioned agent preflight and scoped execution
     "gitpro.policy",        # 14: policy, team, check --policy
     "gitpro.prompt",        # 16: prompt
     "gitpro.report",        # 19: report
@@ -129,27 +123,14 @@ def build_parser() -> Tuple[argparse.ArgumentParser, Subs]:
     p.add_argument("--version", action="store_true", help="print the version (with --json: and the capabilities)")
     p.add_argument("--json", dest="version_json", action="store_true", help=argparse.SUPPRESS)
     sub = p.add_subparsers(dest="command", metavar="COMMAND")
-    sp = sub.add_parser("init", parents=[conf], help="preview a config example (-y creates it; never overwrites)")
-    sp.add_argument("path", nargs="?", type=Path, help=f"default: ~/{config.USER_CONFIG}")
-    sp.set_defaults(func=cmd_init)
-    sub.add_parser("plan", parents=[com], help="show what apply would change, with diffs").set_defaults(func=cmd_plan)
-    sub.add_parser("apply", parents=[com, conf], help="write the changes (backs up hand-written files)") \
-        .set_defaults(func=cmd_apply)
     sp = sub.add_parser("check", parents=[com], help="CI: check commits and identities against a team policy (--policy FILE, --range A..B, --repo DIR)")
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.set_defaults(func=cmd_check)
-    k = sub.add_parser("keys", parents=[com], help="list SSH keys and the accounts to register them with")
-    k.add_argument("--generate", action="store_true", help="create missing keys (ed25519, never overwrites)")
-    k.add_argument("--no-passphrase", action="store_true", help="with --generate: empty passphrase (not advised)")
-    k.set_defaults(func=cmd_keys)
-    sp = sub.add_parser("which", help="show which identity git uses in a repo")
-    sp.add_argument("dir", nargs="?", default=".", help="repo directory (default: .)")
-    sp.add_argument("--json", action="store_true", help="machine-readable output")
-    sp.set_defaults(func=cmd_which)
+    sub.add_parser("keys", parents=[com], help="list SSH keys and the accounts to register them with") \
+        .set_defaults(func=cmd_keys)
     s = sub.add_parser("scan", parents=[conf], help="list repos and the identity git uses in each")
     s.add_argument("dirs", nargs="*", type=Path, metavar="DIR", help="where to look (default: your home directory)")
     s.add_argument("--fix", action="store_true", help="remove repo-level user.name/user.email that override gitpro")
-    s.add_argument("--suggest", action="store_true", help="print [[identity]] blocks that keep each repo's identity")
     s.add_argument("-v", "--verbose", action="store_true", help="full paths, and the remote owners behind each identity")
     s.add_argument("--repo", action="append", type=Path, metavar="PATH",
                    help="only this repo, not the repos under it (repeatable)")
@@ -169,14 +150,13 @@ def build_parser() -> Tuple[argparse.ArgumentParser, Subs]:
     sp.add_argument("--remove", action="store_true", help="remove the pin (preview; -y removes it)")
     dry_run(sp)
     sp.set_defaults(func=cmd_pin)
-    sp = sub.add_parser("unpin", parents=[conf], help="preview removing the pin (-y removes it)")
-    sp.add_argument("dir", nargs="?", default=".", help="repo directory (default: .)")
-    sp.set_defaults(func=cmd_unpin)
     u = sub.add_parser("uninstall", parents=[conf],
                        help="remove everything setup wrote (keeps your config file and SSH keys)")
     u.add_argument("--home", type=Path, default=Path.home(), help=argparse.SUPPRESS)
     u.set_defaults(func=cmd_uninstall)
-    capability("which.json", "check.json", "dry-run-defaults.v1", "scan.lost", "pin.remove", "deprecations.v1")
+    # deprecations.v1 stays: an extension adds `setup --write` (a 0.3 CLI) when dry-run-defaults.v1 comes without it.
+    # check.json went in 0.5.0 with bare `check`, now `setup -n` (spec 22 section 10.4).
+    capability("dry-run-defaults.v1", "scan.lost", "pin.remove", "deprecations.v1")
 
     mods = list(_extension_modules())
     for mod in mods:
@@ -198,30 +178,71 @@ MAIN = ("setup", "why", "scan", "pin", "clone", "audit", "env", "uninstall")
 MORE = ("completion", "prompt", "report", "team", "policy", "check", "keys", "auth", "forge", "guard")
 # Called by hooks, agents and the extension, never typed.
 HIDDEN = ("agent-check", "agent", "mcp", "guard check")
-# Deprecated in 0.4.0, removed in 0.5.0: the command and what replaces it (None: nothing does).
-DEPRECATED: Dict[str, Optional[str]] = {
+# Removed in 0.5.0 (spec 22 §10.4). An alias is rewritten into the command that replaced it.
+# apply previewed without -y, so it becomes setup -n, or setup -y with it.
+ALIASES: Dict[str, Tuple[str, ...]] = {"unpin": ("pin", "--remove"), "lost": ("scan", "--lost"), "check": ("setup", "-n")}
+CHECK_POLICY = ("--policy", "--range", "--repo")     # check with one of these is the team policy check, not an alias
+# A tombstone exits 2 naming what replaced it (None: nothing does).
+REMOVED: Dict[str, Optional[str]] = {
     "init": "gitpro setup", "discover": "gitpro setup PATH", "plan": "gitpro setup -n",
-    "apply": "gitpro setup -y", "doctor": "gitpro setup -n and gitpro why",
-    "which": "gitpro why --json", "lost": "gitpro scan --lost", "unpin": "gitpro pin --remove",
+    "doctor": "gitpro setup -n and gitpro why", "which": "gitpro why --json",
     "devcontainer": 'the VS Code command "Set up devcontainer pin"',
     "agent": "gitpro setup -n", "agent install": "gitpro setup --agent NAME", "agent status": "gitpro setup -n",
     "mcp install": "gitpro setup --agent NAME",
     "preflight": None, "run": None, "operation-status": None, "operation-reconcile": None, "change": None,
+    "keys --generate": "gitpro setup", "keys --no-passphrase": "gitpro setup --no-passphrase",
+    "lost --only": "gitpro scan --lost", "lost --online": "gitpro scan --lost", "lost --stale-days": "gitpro scan --lost",
+    "scan --suggest": "gitpro setup --add PATH", "setup --write": "gitpro setup",
+    "guard install": "gitpro setup",            # without --repo; guard install --repo stays
 }
-KEPT = ("agent uninstall", "mcp uninstall")   # under a deprecated or hidden command, but not deprecated
-# Deprecated forms of a kept command: (command, what is deprecated, when it was used, replacement, flag to hide).
-DEPRECATED_FORMS = (
-    # check --policy/--repo/--range is the team policy check CI runs; only the drift check moves to setup -n
-    ("check", "check without --policy, --repo or --range",
-     lambda a: not (getattr(a, "policy_files", None) or getattr(a, "range", None) is not None
-                    or getattr(a, "repo", None)), "gitpro setup -n", None),
-    ("keys", "keys --generate", lambda a: getattr(a, "generate", False), "gitpro setup", "--generate"),
-    ("keys", "keys --no-passphrase", lambda a: False, None, "--no-passphrase"),   # only with --generate
-    ("scan", "scan --suggest", lambda a: getattr(a, "suggest", False), "gitpro setup --add PATH", "--suggest"),
-    ("audit", "audit --rewrite", lambda a: getattr(a, "rewrite_flag", False), "gitpro audit --fix", None),
-    ("setup", "setup --write", lambda a: getattr(a, "write", False), "gitpro setup", None),
-    ("guard install", "guard install without --repo", lambda a: not getattr(a, "repo", None), "gitpro setup", None),
-)
+
+
+def _given(argv: list, flag: str) -> bool:
+    """flag is among the options of argv (before any `--`)."""
+    opts = argv[:argv.index("--")] if "--" in argv else argv
+    return any(a == flag or a.startswith(flag + "=") for a in opts)
+
+
+def removed(argv: list) -> Optional[str]:
+    """The REMOVED entry argv runs into, or None."""
+    if not argv:
+        return None
+    cmd, sub = argv[0], argv[1] if len(argv) > 1 else ""
+    if cmd == "agent":
+        return None if sub == "uninstall" else f"agent {sub}" if f"agent {sub}" in REMOVED else "agent"
+    if cmd == "mcp" and sub == "install":
+        return "mcp install"
+    if cmd == "guard" and sub == "install":
+        return None if _given(argv, "--repo") else "guard install"
+    if cmd in REMOVED:
+        return cmd
+    for flag in (k.split()[1] for k in REMOVED if k.startswith(cmd + " --")):
+        if _given(argv, flag):
+            return f"{cmd} {flag}"
+    return None
+
+
+def alias(argv: list) -> list:
+    """argv with a removed command that has an exact replacement rewritten into it (spec 22 §10.4)."""
+    if not argv:
+        return argv
+    cmd, rest = argv[0], argv[1:]
+    if cmd == "check" and any(_given(rest, f) for f in CHECK_POLICY):
+        return argv
+    if cmd == "lost":
+        rest = [a for a in rest if a != "--offline"]      # scan --lost is offline
+    if cmd == "apply":
+        return ["setup", *(() if _given(rest, "-y") or _given(rest, "--yes") else ("-n",)), *rest]
+    if cmd in ALIASES:
+        return [*ALIASES[cmd], *rest]
+    if cmd == "audit" and _given(rest, "--rewrite"):
+        return [cmd, *("--fix" if a == "--rewrite" else a for a in rest)]
+    return argv
+
+
+def tombstone(what: str, args=None) -> int:
+    use = REMOVED[what]
+    return fail(f"gitpro {what} was removed in 0.5.0; " + (f"use: {use}" if use else "nothing replaces it"), args)
 
 
 def _children(parser: argparse.ArgumentParser):
@@ -248,51 +269,9 @@ def _hide(action, name: str) -> None:
         action.choices[name].gitpro_hidden = True
 
 
-def _deprecate(parser, old: str, use: Optional[str], when=None) -> None:
-    func = parser.get_default("func")
-    if func is None:
-        return
-
-    def run(args):
-        if when is None or when(args):
-            if deprecation.silenced():
-                pass
-            elif jsonout.wants_json(args):
-                jsonout.EXTRA["deprecated"] = deprecation.field(use)
-            else:
-                deprecation.warn(f"gitpro {old}", use)
-        try:
-            return guarded(func, args)          # an error's JSON object carries the field too
-        finally:
-            jsonout.EXTRA.pop("deprecated", None)   # in-process callers (MCP) run several commands
-    parser.set_defaults(func=run)
-
-
-def _deprecate_tree(sub, path: str, use: Optional[str]) -> None:
-    parser = _find(sub, path)
-    if parser is None:
-        return
-    _deprecate(parser, path, use)
-    nested = _children(parser)
-    for name, child in (nested.choices.items() if nested is not None else ()):
-        full = f"{path} {name}"
-        if full not in DEPRECATED and full not in KEPT:
-            _deprecate_tree(sub, full, use)
-
-
 def _surface(sub) -> None:
-    """Hide, order and deprecate the registered commands (spec 22 §4, §10.3)."""
-    for path, use in DEPRECATED.items():
-        _deprecate_tree(sub, path, use)
-    for path, old, when, use, flag in DEPRECATED_FORMS:
-        parser = _find(sub, path)
-        if parser is None:
-            continue
-        _deprecate(parser, old, use, when)
-        for a in parser._actions:
-            if flag in a.option_strings:
-                a.help = argparse.SUPPRESS
-    for path in list(DEPRECATED) + list(HIDDEN):
+    """Hide and order the registered commands (spec 22 §4)."""
+    for path in HIDDEN:
         *parent, name = path.split()
         owner = _find(sub, " ".join(parent)) if parent else None
         action = sub if not parent else _children(owner) if owner is not None else None
@@ -362,67 +341,9 @@ def cmd_status(p: argparse.ArgumentParser, subs: Subs) -> int:
     return 0
 
 
-def cmd_init(args) -> int:
-    from importlib import resources
-
-    from . import files, view
-    target = (args.path or Path.home() / config.USER_CONFIG).expanduser()
-    if target.exists():
-        view.ok(f"{target} already exists, left unchanged")
-        return 0
-    text = resources.files(__package__).joinpath("example.toml").read_text()
-    if preview_only(args):
-        print(f"Would create {target}:\n{text}")
-        return preview_result(args, "init", {"path": str(target), "content": text})
-    files.atomic_write(target, text, 0o600, overwrite=False)   # no half-written config for the next init to refuse
-    extra = "" if args.path is None else f" -c {target}"
-    view.ok(f"created {target}")
-    view.step(f"replace the placeholders in it, then run: {PROG} plan{extra}")
-    return 0
-
-
-def cmd_plan(args) -> int:
-    from . import files
-    cfg, env = _load_all(args)
-    print(f"config: {cfg.path} ({cfg.how})")
-    files.show(_changes(cfg, env), diffs=True)
-    _warn(cfg, env)
-    return 0
-
-
-def cmd_apply(args) -> int:
-    from . import files, keys, view
-    cfg, env = _load_all(args)
-    print(f"config: {cfg.path} ({cfg.how})")
-    changes = _changes(cfg, env)
-    files.show(changes, diffs=preview_only(args))
-    if preview_only(args):
-        _warn(cfg, env)
-        return preview_result(args, "apply", {})
-    if changes:
-        if not _confirm(f"apply {len(changes)} change(s)? ('{PROG} plan' shows the diffs)", args.yes):
-            view.aborted()
-            return 1
-        files.apply(changes)
-        view.ok(f"applied {len(changes)} change(s)")
-    _warn(cfg, env)
-    if keys.inventory(cfg.default, list(cfg.identities)):
-        view.step(f"SSH keys: '{PROG} keys' lists the public keys to register with each account")
-    return 0
-
-
 def cmd_check(args) -> int:
-    from . import files
-    cfg, env = _load_all(args)
-    changes = _changes(cfg, env)
-    if getattr(args, "json", False):
-        jsonout.emit("check", {
-            "changes": [{"action": c.action, "path": str(c.path),
-                         "mode": f"{c.mode:04o}" if c.action in ("create", "chmod") else None} for c in changes],
-            "up_to_date": not changes})
-    else:
-        files.show(changes, diffs=False)
-    return 1 if changes else 0
+    """Bare `check` is rewritten to `setup -n` before parsing (alias()); the policy package takes the rest."""
+    return fail("check needs --policy FILE, --range A..B or --repo DIR; gitpro setup -n checks this machine", args)
 
 
 def cmd_keys(args) -> int:
@@ -433,8 +354,6 @@ def cmd_keys(args) -> int:
     if not inv:
         print("no SSH keys configured (set ssh_key in [default] or an identity)")
         return 0
-    if args.generate and keys.generate(inv, env.expand, passphrase=not args.no_passphrase):
-        print(f"keys created -- run '{PROG} apply' so the signing config picks them up")
     keys.report(inv, env.expand)
     for h in d.ssh_hosts:
         print(f"test: ssh -T git@{h}")
@@ -458,25 +377,6 @@ def which_data(path: Path) -> dict:
     settings = dict(zip(WHICH_KEYS, (eff.name, eff.email, eff.signingkey, eff.gpgsign, eff.sshcommand)))
     return {"repo": str(repo), "remotes": {n: resolve.redact_url(u) for n, u in eff.remotes.items()},
             "settings": {k: {"value": s.value, "origin": s.origin, "scope": s.scope} for k, s in settings.items()}}
-
-
-def cmd_which(args) -> int:
-    from . import resolve
-    if resolve.is_repo(Path(args.dir)) is None:
-        raise config.ConfigError(f"{args.dir}: not a git repository")
-    if getattr(args, "json", False):
-        jsonout.emit("which", which_data(Path(args.dir)))
-        return 0
-    eff = resolve.effective(Path(args.dir))
-    settings = dict(zip(WHICH_KEYS, (eff.name, eff.email, eff.signingkey, eff.gpgsign, eff.sshcommand)))
-    print("remotes:" + ("".join(f"\n  remote.{n}.url {resolve.redact_url(u)}" for n, u in eff.remotes.items()) if eff.remotes
-                        else " (none)"))
-    for key, s in settings.items():
-        origin = s.origin or ""
-        if origin.startswith("file:"):
-            origin = "file:" + resolve._tilde(origin[5:])
-        print(f"  {key:16} {s.value if s.value is not None else '(unset)'}" + (f"   [{origin}]" if origin else ""))
-    return 0
 
 
 def cmd_scan(args) -> int:
@@ -543,7 +443,7 @@ def cmd_scan(args) -> int:
     if not args.json:
         where = "".join(f" --repo {_sh(show(p))}" for p in roots) if args.repo else \
             "".join(f" {_sh(show(d))}" for d in roots if args.dirs)
-        view.scan(rep, show, verbose=args.verbose, suggest=args.suggest, fix=args.fix, prog=PROG,
+        view.scan(rep, show, verbose=args.verbose, fix=args.fix, prog=PROG,
                   again=f"{PROG} scan --fix{where}", exact=bool(args.repo))
         if not args.fix:
             view.attention(rep, show)
@@ -578,7 +478,7 @@ def _lost(roots, exclude, cfg, paths, source) -> dict:
     from . import lost
     scan_cfg = getattr(cfg, "scan", None)
     stale = getattr(scan_cfg, "stale_days", None) or 180
-    return lost.collect(roots, exclude, cfg, online=False, kinds=set(lost.OFFLINE_KINDS), stale_days=stale,
+    return lost.collect(roots, exclude, cfg, kinds=set(lost.OFFLINE_KINDS), stale_days=stale,
                         repos=paths, roots_source=source)
 
 
@@ -601,7 +501,7 @@ def cmd_pin(args) -> int:
     if args.remove:
         if args.remote is not None:
             raise config.ConfigError("choose one: --remove takes the pin out, --remote sets one")
-        return cmd_unpin(args)
+        return _unpin(args)
     remote, cfg = args.remote, None
     if remote is None:
         try:
@@ -654,12 +554,12 @@ def _choose_remote(rows, args):
     return Prompt.ask("Which remote does this repo's work go to", choices=names, default=names[0])
 
 
-def cmd_unpin(args) -> int:
+def _unpin(args) -> int:
     from . import pin, view
     changed = pin.unpin(args.dir, dry_run=preview_only(args))
     if preview_only(args):
         print("Would remove the pin" if changed else "Not pinned, nothing to do")
-        return preview_result(args, "unpin", {})
+        return preview_result(args, "pin", {})
     view.ok("unpinned" if changed else "not pinned, nothing to do")
     return 0
 
@@ -687,6 +587,11 @@ def main(argv: Optional[list] = None) -> int:
         print(f"✗ {PROG} supports Linux and macOS only", file=sys.stderr)
         return 2
     jsonout.EXTRA.clear()
+    argv = sys.argv[1:] if argv is None else list(argv)
+    gone = removed(argv)
+    if gone is not None:
+        return tombstone(gone, argparse.Namespace(json="--json" in argv, command=gone))
+    argv = alias(argv)
     p, subs = build_parser()
     args = p.parse_args(argv)
     if args.version:

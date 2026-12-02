@@ -1179,22 +1179,6 @@ def machine_data(cfg, repo: Optional[Path] = None, extra: Sequence[str] = (), *,
     return out
 
 
-def check_machine(cfg, repo: Optional[Path] = None, extra: Sequence[str] = ()) -> List[resolve.Problem]:
-    """What this machine violates, as resolve.Problem (code "policy"); a policy that cannot be loaded is
-    one problem too. Never raises ConfigError (doctor's policy row)."""
-    try:
-        entries = machine_data(cfg, repo, extra)
-    except ConfigError as e:
-        return [resolve.Problem("policy", str(e), None)]
-    return [resolve.Problem("policy", f"policy {e['policy']}: {c['message']}", c["fix"] or None)
-            for e in entries for c in e["checks"] if c["level"] == "error"]
-
-
-def check_repo(repo: Path, cfg, extra: Sequence[str] = ()) -> List[dict]:
-    """machine_data for one repo (`check --policy --repo DIR`)."""
-    return machine_data(cfg, _need_repo(repo), extra)
-
-
 _MARK = {"ok": "✓", "warning": "⚠", "error": "✗"}
 
 
@@ -1749,20 +1733,6 @@ def cmd_lint(args) -> int:
     assert pol is not None
     print(f"✓ {_tilde(args.file)}: policy {pol.name}, {len(pol.rules)} rule{'s' if len(pol.rules) != 1 else ''}")
     return 0
-
-
-# ---------------------------------------------------------------- doctor
-
-def doctor_section(ctx) -> dict:
-    """16's policy row: does this machine meet the policies its config names?"""
-    cfg = ctx.need_cfg()
-    if not any_policy(cfg):
-        return {"status": "ok", "summary": "no policy configured", "problems": [], "details": []}
-    probs = check_machine(cfg)
-    return {"status": "error" if probs else "ok",
-            "summary": probs[0].message if probs else "machine meets the team policy",
-            "problems": [{"message": p.message, "fix": p.fix or "", "level": "error"} for p in probs],
-            "details": []}
 
 
 # ---------------------------------------------------------------- CLI

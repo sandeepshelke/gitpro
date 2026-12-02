@@ -387,17 +387,69 @@ message and undo label `gitpro audit --rewrite`, and the comment in the
 generated guard include (`render.GUARD_INCLUDE_COMMENT`), which is part of a
 file's bytes.
 
-### 10.4 0.5.0
+### 10.4 0.5.0 (as built)
 
 Deprecated commands, flags and tools are removed with their code and tests.
-Then (proposed, owner to decide):
+`cli.main` checks argv before parsing: a tombstone first, then an alias.
 
-- **Aliases** where the mapping is exact, with no second code path:
-  `unpin` → `pin --remove`, `lost` → `scan --lost`, `audit --rewrite` →
-  `audit --fix`, `check` → `setup -n`, `apply` → `setup -y`.
-- **Tombstones** for the rest: the name stays in the parser and exits 2
-  with `gitpro plan was removed in 0.5.0; use: gitpro setup -n` instead of
-  argparse's "invalid choice". One line each; no end date.
+**Aliases**, where the mapping is exact. argv is rewritten, so there is no
+second code path and the output is the new command's:
+
+| typed | runs | note |
+|---|---|---|
+| `unpin …` | `pin --remove …` | |
+| `lost …` | `scan --lost …` | `--offline` is dropped: `scan --lost` is offline |
+| `check …` without `--policy`, `--range` or `--repo` | `setup -n …` | with one of them it is the team policy check, unchanged |
+| `apply …` | `setup -n …`, or `setup …` when `-y`/`--yes` is given | |
+| `audit --rewrite …` | `audit --fix …` | errors name `--fix`; the reflog message is `gitpro audit --fix` |
+
+`apply` deviates from the earlier proposal (`apply` → `setup -y`): 0.4's
+`apply` only previewed without `-y`, so the alias keeps that.
+
+**Tombstones** for the rest. Each exits 2 with
+`gitpro X was removed in 0.5.0; use: Y` (or `nothing replaces it`); with
+`--json` the same text is the JSON error on stdout. One line each; no end date.
+
+| removed | use |
+|---|---|
+| `init` | `gitpro setup` |
+| `discover` | `gitpro setup PATH` |
+| `plan` | `gitpro setup -n` |
+| `doctor` | `gitpro setup -n` and `gitpro why` |
+| `which` | `gitpro why --json` |
+| `devcontainer` | the VS Code command "Set up devcontainer pin" |
+| `agent`, `agent status` | `gitpro setup -n` |
+| `agent install` | `gitpro setup --agent NAME` |
+| `mcp install` | `gitpro setup --agent NAME` |
+| `guard install` without `--repo` | `gitpro setup` (with `[guard] hooks = true`) |
+| `keys --generate` | `gitpro setup` |
+| `keys --no-passphrase` | `gitpro setup --no-passphrase` |
+| `lost --only`, `lost --online`, `lost --stale-days` | `gitpro scan --lost` |
+| `scan --suggest` | `gitpro setup --add PATH` |
+| `setup --write` | `gitpro setup` |
+| `preflight`, `run`, `operation-status`, `operation-reconcile`, `change` | nothing |
+
+Still parsed: `agent uninstall`, `mcp uninstall`, `guard install --repo`,
+`guard uninstall`, `guard status`, `guard test`.
+
+**MCP.** The tools of §10.2 are gone, and so are the execution tools
+(`preflight`, `operation_status`, `reconcile_operation`, `propose_change`,
+`change_status`, `apply_change`, `recover_change`, `run_operation`). The
+server has six read-only tools: `why`, `setup`, `scan`, `audit`, `env`,
+`report`. `gitpro mcp --allow-execution` and `--approval-policy` are hidden
+and do nothing, so a server registered by an older gitpro still starts.
+
+**Capabilities** no longer announced: `agent.install`, `agent.status`,
+`approval-policy.v1`, `change-apply.v1`, `change-approve.v1`,
+`change-propose.v1`, `change-recover.v1`, `change-status.v1`, `check.json`,
+`devcontainer`, `devcontainer.write`, `discover`, `doctor`, `init.discover`,
+`lost`, `lost.online`, `mcp.install`, `operation-reconcile.v1`,
+`operation-status.v1`, `preflight.v1`, `run.v1`, `which.json`.
+`deprecations.v1` stays: an extension adds `setup --write` (a 0.3 CLI) when
+`dry-run-defaults.v1` comes without it.
+
+The guard include comment changed to name `gitpro setup`; gitpro still
+recognises the old comment in files written before 0.5.0.
 
 ## 11. VS Code extension 0.4.0
 
@@ -442,6 +494,6 @@ Moved to `DECISIONS.md` (2026-10-16, "Open"). Kept here for the record:
 - `keys`, `auth`, `forge`, `team`, `policy`: fold into `setup -n --online`
   and `why`, or keep. Needs usage data.
 - Moving `pin`, `scan --fix` and `audit --fix` to R4 in 0.5.0.
-- 0.5.0 aliases and tombstones (§10.4).
+- 0.5.0 aliases and tombstones (§10.4; done in 0.5.0).
 - Code dedupe behind the surface: `discover` becomes the collection library
   for `setup`; `doctor`/`check`/`plan` code goes in 0.5.0 with the commands.
