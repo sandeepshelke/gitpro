@@ -3,6 +3,20 @@
 All notable changes to releasepro. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+releasepro now ships inside the gitpro package (`pipx install gitpro`); see
+gitpro's CHANGELOG.md for its releases.
+
+### Fixed
+
+- `run`, run again on a run that has a failed job but has not ended, waits for
+  it to end (approving nothing) before it offers the re-run, instead of
+  stopping at the same failure. A run held at a gate is cancelled first, on
+  your yes. After a failed job it says what to do for each cause: a re-run for
+  one outside the code, a new commit for a fix in the code.
+- The `verify` action installs again, as `sandeepshelke/gitpro/releasepro`.
+
 ## 0.2.2 (2026-10-22)
 
 ### Fixed

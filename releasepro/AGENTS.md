@@ -10,13 +10,15 @@ before changing behaviour.
 
 ## Working in this repo
 
-- Python 3.9 or newer, src layout, no runtime dependency beyond gitpro (and tomli
-  before Python 3.11).
-- Set up: `python3 -m venv .venv && .venv/bin/pip install -e . pytest`.
-- Test: `.venv/bin/pytest -q`. No test touches the network: gh, git, HTTP, the
-  browser, the clock and questions are replaced in tests/test_run.py.
-- The version is written only in src/releasepro/VERSION. Do not write it anywhere
-  else (docs, README, notes).
+- This folder is part of the gitpro repo; the gitpro package (pyproject.toml one
+  level up) ships releasepro and llmpro with it. Python 3.11 or newer, src layout,
+  no runtime dependency beyond gitpro.
+- Set up, from the repo root: `python3 -m venv .venv && .venv/bin/pip install -e . pytest`.
+- Test: `.venv/bin/pytest -q releasepro/tests`. No test touches the network: gh, git,
+  HTTP, the browser, the clock and questions are replaced in tests/test_run.py.
+- releasepro's version is written only in src/releasepro/VERSION, and moves apart
+  from gitpro's (src/gitpro/VERSION at the root), which names the package. Do not
+  write either anywhere else (docs, README, notes).
 - Every user-visible change gets a line in CHANGELOG.md under the next version's
   section; the release notes and the announcement are made from it.
 - Update the spec before the code when behaviour changes.

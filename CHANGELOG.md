@@ -4,6 +4,21 @@ All notable changes to gitpro. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release notes for
 earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpro/releases).
 
+## Unreleased
+
+### Fixed
+
+- `releasepro run`, run again on a run that has a failed job but has not
+  ended, waits for it to end (approving nothing) before it offers the re-run,
+  instead of stopping at the same failure. A run held at a gate is cancelled
+  first, on your yes. After a failed job it says what to do for each cause: a
+  re-run for one outside the code, a new commit for a fix in the code.
+- The `verify` action installs again: it is now `sandeepshelke/gitpro/releasepro`
+  and installs the gitpro package it belongs to.
+- The wheel smoke tests install the wheel with its dependencies into a venv of
+  their own, so a missing dependency fails in CI, not in the release; CI builds
+  the wheel as the release does.
+
 ## 0.5.0 (2026-12-02)
 
 ### Changed

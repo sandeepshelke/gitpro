@@ -52,7 +52,7 @@ HEAD = "a" * 40
 OTHER = "b" * 40
 VSIX = b"the extension"
 GATE_IDS = {"release": 11, "pypi": 12, "marketplace": 13, "mcp-registry": 14, "github-pages": 15, "surprise": 16, "openvsx": 17}
-WRITES = (["workflow", "run"], ["api", "-X", "POST"], ["run", "rerun"])
+WRITES = (["workflow", "run"], ["api", "-X", "POST"], ["run", "rerun"], ["run", "cancel"])
 
 
 def done(name):
@@ -62,6 +62,10 @@ def done(name):
 def waiting(name):
     return {"name": name, "status": "waiting", "conclusion": ""}
 
+
+# A run that has not failed yet, at the first look: a failure after it is met while following the run
+# (exit 1, with the log), not when picking it up (wait, then offer the re-run).
+STARTED = ({"status": "in_progress", "conclusion": "", "jobs": [done("check")]}, [])
 
 # The marketplace job with the Azure variables unset: the VSIX is uploaded by hand.
 UNSET = {"name": "marketplace / publish", "status": "completed", "conclusion": "skipped"}
@@ -107,6 +111,7 @@ class World:
         self.run_info = {"workflowName": "Release", "headBranch": "main", "headSha": HEAD}
         self.attempt = 1
         self.rerun_steps = None               # the run's steps after `gh run rerun --failed`
+        self.cancel_steps = None              # the run's steps after `gh run cancel`
         self.post_error = None                # an approval GitHub refuses, with this stderr
 
     # -- seams
@@ -153,6 +158,11 @@ class World:
             self.events.append(("rerun", argv[2]))
             self.attempt += 1
             self.steps, self.step = self.rerun_steps, 0
+            return cp()
+        if argv[:2] == ["run", "cancel"]:
+            assert self.cancel_steps is not None
+            self.events.append(("cancel", argv[2]))
+            self.steps, self.step = self.cancel_steps, 0
             return cp()
         if argv[:1] == ["api"] and re.fullmatch(r"repos/[^/]+/[^/]+/actions/runs/\d+", argv[1]):
             return cp(json.dumps({"run_attempt": self.attempt}))
@@ -617,7 +627,8 @@ def test_a_published_vsix_not_listed_in_time_fails_the_check_without_an_upload(w
 
 def test_a_failed_marketplace_job_stops_and_approves_nothing_after_it(world, capsys):
     world.on_pypi = True
-    world.steps = [({"status": "in_progress", "conclusion": "",
+    world.steps = [STARTED,
+                   ({"status": "in_progress", "conclusion": "",
                      "jobs": [done("github"), job("marketplace / publish", "completed", conclusion="failure")]},
                     [gate("mcp-registry")])]
     assert release("--run", "42", "--yes") == 1
@@ -706,8 +717,8 @@ def test_follow_prints_each_job_and_step_change_once_with_the_time(world, capsys
 
 
 def test_a_failed_job_is_named_in_the_progress_too(world, capsys):
-    world.steps = [({"status": "in_progress", "conclusion": "",
-                     "jobs": [job("ci / test (ubuntu-latest, 3.9)", "completed", conclusion="failure")]}, [])]
+    world.steps = [STARTED, ({"status": "in_progress", "conclusion": "",
+                              "jobs": [job("ci / test (ubuntu-latest, 3.9)", "completed", conclusion="failure")]}, [])]
     assert release("--run", "42", "--yes") == 1
     out = capsys.readouterr()
     assert "✗ ci / test (ubuntu-latest, 3.9): failure" in out.out and "--log-failed" in out.err
@@ -824,10 +835,59 @@ def test_a_succeeded_run_still_needs_the_marketplace(world, capsys):
     assert f"✓ the Marketplace lists {V}" in capsys.readouterr().out
 
 
-def test_a_failed_job_says_how_to_resume(world, capsys):
-    world.steps = [({"status": "in_progress", "conclusion": "", "jobs": [job("pypi", "completed", conclusion="failure")]}, [])]
+def test_a_failed_job_says_how_to_resume_for_either_cause(world, capsys):
+    world.steps = [STARTED, ({"status": "in_progress", "conclusion": "", "jobs": [job("pypi", "completed", conclusion="failure")]}, [])]
     assert release("--run", "42", "--yes") == 1
-    assert "run releasepro run again: it offers to re-run the failed jobs" in capsys.readouterr().err
+    err = " ".join(capsys.readouterr().err.split())
+    assert "outside the code (a runner, the network, a flaky test), run releasepro run again" in err
+    assert "waits for the run to end and offers to re-run the failed jobs" in err
+    assert "A fix in the code is a new commit: merge it to main and run releasepro run again" in err
+
+
+FAILED_PYPI = {"status": "in_progress", "conclusion": "",
+               "jobs": [done("github"), job("pypi", "completed", conclusion="failure"), waiting("mcp-registry")]}
+ENDED = {"status": "completed", "conclusion": "failure", "jobs": [done("github"), job("pypi", "completed", conclusion="failure")]}
+RERUN_OK = [({"status": "completed", "conclusion": "success", "jobs": [done("github"), done("pypi")]}, [])]
+
+
+def test_run_again_on_a_failed_run_still_going_waits_for_it_then_offers_the_rerun(world, capsys):
+    """Re-running while the run goes on would meet the same failure: wait, approving nothing, then re-run."""
+    world.steps = [(FAILED_PYPI, []), (FAILED_PYPI, []), (ENDED, [])]
+    world.rerun_steps = RERUN_OK
+    world.on_pypi, world.market, world.answers = True, [V], [True]
+    assert release("--run", "42") == 0
+    out = capsys.readouterr().out
+    assert world.asked == ["Re-run its failed jobs?"] and world.posts() == []
+    assert ("rerun", "42") in world.events and not any(e[0] == "cancel" for e in world.events)
+    assert "Run 42 failed at pypi and has not ended; waiting for it" in out and "Run 42 ended failure at pypi" in out
+
+
+def test_a_failed_run_held_at_a_gate_is_cancelled_then_rerun(world, capsys):
+    world.steps = [(FAILED_PYPI, [gate("mcp-registry")])]
+    world.cancel_steps = [({**ENDED, "conclusion": "cancelled"}, [])]
+    world.rerun_steps = RERUN_OK
+    world.on_pypi, world.market, world.answers = True, [V], [True, True]
+    assert release("--run", "42") == 0
+    assert world.asked == ["It waits at mcp-registry. Cancel the run, so its failed jobs can be re-run?",
+                           "Re-run its failed jobs?"]
+    assert [e for e in world.events if e[0] in ("cancel", "rerun")] == [("cancel", "42"), ("rerun", "42")]
+    assert world.posts() == [] and "✓ cancelled run 42" in capsys.readouterr().out
+
+
+def test_no_to_the_cancel_writes_nothing(world, capsys):
+    world.steps = [(FAILED_PYPI, [gate("mcp-registry")])]
+    assert release("--run", "42") == 0
+    assert world.writes() == [] and "Reject mcp-registry on" in capsys.readouterr().out
+
+
+def test_run_again_without_run_id_on_a_failed_run_still_going_waits_too(world, capsys):
+    world.before = [{"databaseId": 8, "headSha": HEAD, "createdAt": "2026-10-17T11:00:00Z",
+                     "status": "in_progress", "conclusion": ""}]
+    world.steps = [(FAILED_PYPI, []), (ENDED, [])]
+    world.rerun_steps = RERUN_OK
+    world.on_pypi, world.market, world.answers = True, [V], [True, True]
+    assert release() == 0
+    assert world.asked == ["Follow it?", "Re-run its failed jobs?"] and ("rerun", "8") in world.events
 
 
 # ------------------------------------------------------------------ the release notes
@@ -980,7 +1040,7 @@ def test_a_refused_approval_of_a_gate_still_pending_stops(world, capsys):
 def test_a_failed_job_names_a_log_that_works_while_the_run_waits(world, capsys):
     failed = {"name": "pypi", "status": "completed", "conclusion": "failure", "databaseId": 99,
               "url": "https://github.com/o/r/actions/runs/42/job/99"}
-    world.steps = [({"status": "in_progress", "conclusion": "", "jobs": [failed]}, [gate("mcp-registry")])]
+    world.steps = [STARTED, ({"status": "in_progress", "conclusion": "", "jobs": [failed]}, [gate("mcp-registry")])]
     assert release("--run", "42", "--yes") == 1
     err = capsys.readouterr().err
     assert "job pypi failure: https://github.com/o/r/actions/runs/42/job/99" in err
@@ -990,7 +1050,7 @@ def test_a_failed_job_names_a_log_that_works_while_the_run_waits(world, capsys):
 
 def test_a_failed_open_vsx_job_says_a_recreated_repo_needs_its_publisher_again(world, capsys):
     failed = {"name": "openvsx", "status": "completed", "conclusion": "failure", "databaseId": 98}
-    world.steps = [({"status": "in_progress", "conclusion": "", "jobs": [failed]}, [])]
+    world.steps = [STARTED, ({"status": "in_progress", "conclusion": "", "jobs": [failed]}, [])]
     assert release("--run", "42", "--yes") == 1
     err = capsys.readouterr().err
     assert "No trusted publisher matches the presented token" in err

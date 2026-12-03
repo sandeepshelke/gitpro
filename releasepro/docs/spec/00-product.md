@@ -394,3 +394,23 @@ the template (section 5.2), and gitpro switching to releasepro (section 9, step 
   deleted and created again needs its trusted publisher registered again. gitpro's
   recreated repository hit this on 2026-10-22: "No trusted publisher matches the
   presented token".
+
+### Unreleased (in gitpro, after 0.5.0)
+
+releasepro now ships inside the gitpro package; this folder is `releasepro/` of the gitpro
+repo, and gitpro's root `releasepro.toml` and `.github/workflows/release.yml` are the
+working example. What gitpro 0.5.0's release (2026-12-02) ran into:
+- Run again while a run that has a failed job still goes on, `run` followed it and stopped
+  at the same failure: GitHub re-runs jobs only once the run has ended. Now `run`, picking
+  up such a run, waits for it to end and approves nothing. A run held at a gate never
+  ends by itself, so `run` asks to cancel it (`gh run cancel`), then offers the re-run as
+  for any ended run. A failure met while following a run still stops at once, with the
+  job's log.
+- A re-run uses the same commit, so it helps only when the cause is outside the code (a
+  runner, the network, a flaky test). The message after a failed job says so, and that a
+  fix in the code is a new commit to merge, which `run` then starts a new run on; once the
+  tag exists, that needs a new version.
+- The `verify` action (section 5.5) is no longer at a repo root, so the Marketplace cannot
+  list it; it is used as `sandeepshelke/gitpro/releasepro@SHA`. It installed
+  `$ACTION_PATH`, which has no `pyproject.toml` since the move, and failed; it installs
+  the repo root now.

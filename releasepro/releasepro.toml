@@ -1,17 +1,11 @@
-# How releasepro releases itself. Spec: docs/spec/00-product.md, section 5.3.
+# releasepro ships inside gitpro, which the releasepro.toml at the repo root releases. This file
+# gives releasepro's own CHANGELOG.md to `releasepro notes --check` (CI runs it in this folder) and
+# keeps the version that `releasepro --version` prints in one place.
 
 [release]
-repo = "sandeepshelke/releasepro"
+repo = "sandeepshelke/gitpro"
 version_file = "src/releasepro/VERSION"   # the first word of line 1 is X.Y.Z
-branch = "main"
-workflow = "release.yml"
-preflight = ["gitpro why"]                # must exit 0 before a run starts
-
-[channel.github]
-assets = ["releasepro-{v}-py3-none-any.whl", "releasepro-{v}.tar.gz", "SHA256SUMS", "ANNOUNCEMENT.md"]
-
-[channel.pypi]
-project = "releasepro"
+tag = "releasepro-v{v}"
 
 [notes]
 changelog = "CHANGELOG.md"

@@ -287,15 +287,53 @@ def run_attempt(cfg: Config, acc: forge.Account, run_id: int) -> int:
     return n if isinstance(n, int) else 1
 
 
+def view_run(cfg: Config, acc: forge.Account, run_id: int) -> dict:
+    return gh_json(acc, ["run", "view", str(run_id), "-R", cfg.repo, "--json", "status,conclusion,jobs"],
+                   "gh run view")
+
+
+def failed_names(run: dict) -> List[str]:
+    return [j.get("name") or "?" for j in run.get("jobs") or [] if j.get("conclusion") in FAILED]
+
+
+def wait_end(cfg: Config, acc: forge.Account, run_id: int, run: dict, yes: bool) -> Optional[dict]:
+    """A run with a failed job that has not ended yet: wait for it to end, approving nothing more. A run held
+    at a gate never ends by itself, so it is cancelled first, when the person says yes (None when they say
+    no). GitHub re-runs a job only once its run has ended."""
+    say(f"Run {run_id} failed at {', '.join(failed_names(run))} and has not ended; waiting for it, "
+        f"approving nothing: {run_url(cfg, run_id)}")
+    cancelled = False
+    while run.get("status") != "completed":
+        if not cancelled:
+            pending = gh_json(acc, ["api", f"repos/{cfg.repo}/actions/runs/{run_id}/pending_deployments"],
+                              "pending deployments")
+            if pending:
+                gates = ", ".join(g["environment"]["name"] for g in pending)
+                if not (yes or ask(f"It waits at {gates}. Cancel the run, so its failed jobs can be re-run?")):
+                    say(f"Nothing changed. Reject {gates} on {run_url(cfg, run_id)}, then run releasepro run again.")
+                    return None
+                gh_ok(acc, ["run", "cancel", str(run_id), "-R", cfg.repo], "gh run cancel")
+                say(f"✓ cancelled run {run_id}")
+                cancelled = True
+        sleep(POLL)
+        run = view_run(cfg, acc, run_id)
+    return run
+
+
 def pick_up(cfg: Config, acc: forge.Account, run_id: int, yes: bool) -> bool:
     """For a run that exists: True to follow it. A run that failed or was cancelled gets its failed jobs
-    re-run first, when the person says yes (False when they say no). Every job is safe to run again
-    (rule 4)."""
-    run = gh_json(acc, ["run", "view", str(run_id), "-R", cfg.repo, "--json", "status,conclusion,jobs"],
-                  "gh run view")
-    if run.get("status") != "completed" or run.get("conclusion") == "success":
+    re-run first, when the person says yes (False when they say no); one that failed and goes on is
+    waited for first. Every job is safe to run again (rule 4)."""
+    run = view_run(cfg, acc, run_id)
+    if run.get("status") != "completed":
+        if not failed_names(run):
+            return True
+        run = wait_end(cfg, acc, run_id, run, yes)
+        if run is None:
+            return False
+    if run.get("conclusion") == "success":
         return True
-    failed = [j.get("name") or "?" for j in run.get("jobs") or [] if j.get("conclusion") in FAILED]
+    failed = failed_names(run)
     say(f"Run {run_id} ended {run.get('conclusion')}" + (f" at {', '.join(failed)}" if failed else "")
         + f": {run_url(cfg, run_id)}")
     if not (yes or ask("Re-run its failed jobs?")):
@@ -460,6 +498,14 @@ class Progress:
             self.line("… still waiting on " + ", ".join(busy) if busy else "… waiting for the next job to start")
 
 
+def again(cfg: Config) -> str:
+    """What to do after a failed job, for both kinds of cause."""
+    return ("If the cause is outside the code (a runner, the network, a flaky test), run releasepro run again: "
+            "it waits for the run to end and offers to re-run the failed jobs. A fix in the code is a new commit: "
+            f"merge it to {cfg.branch} and run releasepro run again, which starts a new run (a new version once "
+            "the tag exists).")
+
+
 def failed_job(cfg: Config, run_id: int, job: dict) -> str:
     """What to do about a failed job: its page, its log now and once the run is complete, and for Open VSX
     the cause of a token it refused."""
@@ -472,7 +518,7 @@ def failed_job(cfg: Config, run_id: int, job: dict) -> str:
         lines.append("  If Open VSX said \"No trusted publisher matches the presented token\": it matches the "
                      "repository's id and its owner's id, so a repository deleted and created again needs its "
                      f"trusted publisher registered again at {OPENVSX_PUBLISHERS}")
-    lines.append("Fix it, then run releasepro run again: it offers to re-run the failed jobs.")
+    lines.append(again(cfg))
     return "\n".join(lines)
 
 
@@ -481,8 +527,7 @@ def follow(cfg: Config, acc: forge.Account, run_id: int, v: str, yes: bool) -> L
     approved: set = set()
     progress = Progress()
     while True:
-        run = gh_json(acc, ["run", "view", str(run_id), "-R", cfg.repo, "--json", "status,conclusion,jobs"],
-                      "gh run view")
+        run = view_run(cfg, acc, run_id)
         jobs = run.get("jobs") or []
         progress.update(jobs)
         for job in jobs:
@@ -491,8 +536,7 @@ def follow(cfg: Config, acc: forge.Account, run_id: int, v: str, yes: bool) -> L
         if run.get("status") == "completed":
             if run.get("conclusion") == "success":
                 return jobs
-            raise Stop(f"the run ended {run.get('conclusion')}: {run_url(cfg, run_id)}\n"
-                       "Run releasepro run again: it offers to re-run the failed jobs.")
+            raise Stop(f"the run ended {run.get('conclusion')}: {run_url(cfg, run_id)}\n{again(cfg)}")
         settle(cfg, acc, run_id, v, yes, approved)
         sleep(POLL)
 
@@ -593,6 +637,8 @@ def run(cfg: Config, login: str, yes: bool, run_id: Optional[int]) -> int:
                     say("Nothing started.")
                     return 0
                 run_id = prev["databaseId"]
+                if not pick_up(cfg, acc, run_id, yes):
+                    return 0
             else:
                 done = published(cfg, acc, v)
                 if done is not None:

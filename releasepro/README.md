@@ -10,17 +10,22 @@ One gated GitHub Actions release run for any repo:
 The promise: **a version is announced only once it can be installed from every
 channel, and nothing is published without a person's yes.**
 
-releasepro started as the release tool of [gitpro](https://github.com/sandeepshelke/gitpro),
-which releases to GitHub, PyPI, the VS Code Marketplace, Open VSX, the MCP Registry
-and its site from one run. The spec is [docs/spec/00-product.md](docs/spec/00-product.md).
+releasepro is part of [gitpro](https://github.com/sandeepshelke/gitpro), which releases
+itself with it to GitHub, PyPI, the VS Code Marketplace, Open VSX, the MCP Registry and
+its site from one run. The spec is [docs/spec/00-product.md](docs/spec/00-product.md).
 
 ## Install
 
 ```sh
-pipx install releasepro
+pipx install gitpro
 ```
 
-It needs Python 3.9 or newer, git, and the GitHub CLI `gh` 2.40 or newer, signed in
+The gitpro package installs the `releasepro` command, with `gitpro` and `llmpro`. The
+`releasepro` package on PyPI stopped at 0.2.2; if you have it, `pipx uninstall releasepro`
+first. `releasepro --version` prints releasepro's own version, which moves apart from
+gitpro's.
+
+It needs Python 3.11 or newer, git, and the GitHub CLI `gh` 2.40 or newer, signed in
 to the account that approves releases.
 
 ## Use
@@ -63,7 +68,12 @@ releasepro notes --announcement # the draft post
 
 `run` asks before it starts the run and at every gate; `--yes` answers yes for you.
 Run it again after it stops (Ctrl-C, a failed job, a gate answered no): it follows the
-run still going on that commit, or offers to re-run the failed jobs. `--run ID` picks
+run still going on that commit, or offers to re-run the failed jobs. A run with a
+failed job that goes on is waited for first, approving nothing; one held at a gate is
+cancelled, on your yes, since GitHub re-runs jobs only once the run has ended. A re-run
+uses the same commit, so it helps only when the cause is outside the code (a runner,
+the network, a flaky test). A fix in the code is a new commit: merge it, then `run`
+starts a new run on it; once the tag exists, that needs a new version. `--run ID` picks
 up a given run. It never switches your global `gh` account; it runs `gh` as `LOGIN`
 through gitpro.
 
@@ -89,9 +99,11 @@ the version, `run` prints the short post for you to post.
 
 Your `release.yml` runs on `workflow_dispatch` on the release branch and has one
 GitHub environment with a required reviewer per channel: `release` for the tag and
-the GitHub release, `pypi`, `marketplace`, `openvsx` and `mcp-registry`. This repo's
-own [release.yml](.github/workflows/release.yml) is a working example with `release`
-and `pypi`. Shared workflows and `releasepro init` come in a later release.
+the GitHub release, `pypi`, `marketplace`, `openvsx` and `mcp-registry`. A gate with
+another name stops the run unapproved. Required reviewers need a public repo or a paid
+GitHub plan; without them, see local mode below. gitpro's own
+[release.yml](../.github/workflows/release.yml) is a working example with every
+channel. Shared workflows and `releasepro init` come in a later release.
 
 ## Local mode: Azure Static Web Apps
 
@@ -142,13 +154,14 @@ mode. Local mode has no `version` and no `notes` command.
 ## In a workflow: the `verify` action
 
 ```yaml
-- uses: sandeepshelke/releasepro@<full commit sha>
+- uses: sandeepshelke/gitpro/releasepro@<full commit sha>
   with:
     version: 1.2.3          # default: the version file
     wait-minutes: 20
 ```
 
-On a Linux or macOS runner, after `actions/checkout`, it runs `releasepro verify`
+On a Linux or macOS runner with Python 3.11 or newer, after `actions/checkout`, it
+installs the gitpro package from the action's own commit and runs `releasepro verify`
 against the `releasepro.toml` in the checkout. It passes once every channel lists the
 version, and fails if one does not by the end of the wait.
 
