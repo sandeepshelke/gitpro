@@ -160,8 +160,11 @@ project = "name"
 also = ["name-cli"]                # optional: more projects the same run uploads
 [channel.vscode-marketplace]
 extension = "publisher.name"
+also = ["publisher.name-cli"]      # optional: more extensions the same run publishes
+vsix = "{name}-{v}.vsix"           # optional: the VSIX to upload by hand when the job is skipped
 [channel.openvsx]
 extension = "namespace/name"
+also = ["namespace/name-cli"]      # optional
 [channel.mcp-registry]
 name = "io.github.Owner/name"
 also = ["io.github.Owner/name-cli"]   # optional: more servers the same run publishes
@@ -171,7 +174,12 @@ names_version = '"softwareVersion": "{v}"'   # what the page must contain
 ```
 
 From 0.2.0, `[release] mode` (`"github"` by default) and `[release] version` (`"file"` by
-default) choose how a repo is released. Local mode's keys and the
+default) choose how a repo is released.
+
+`also`: the extra names one run publishes to the same channel. Each gets its own check
+in `verify` and its own line in the release notes, and the gate text names all of them. In `vsix`,
+`{name}` is the extension's name after the publisher; when the Marketplace job didn't publish, `run`
+offers each extension the Marketplace doesn't list yet for upload by hand, one after the other. Local mode's keys and the
 `[channel.azure-static-web-apps]` table are in spec 01, section 2.
 
 ### 5.4 The CLI `releasepro`

@@ -85,6 +85,7 @@ jobs:
           npm test
           python3 ../scripts/versions.py --stamp
           npx vsce package --out ../dist/
+          python3 ../scripts/llmpro_vsix.py ../dist   # the same extension as yantrakar.llmpro
       - name: The llmpro package on PyPI (stamped above; it installs this gitpro and its commands)
         run: |
           python -m build --outdir dist llmpro/pypi
@@ -189,7 +190,8 @@ jobs:
 
   # Open VSX trusts this file and the openvsx environment as a trusted publisher, so no token is
   # stored; it matches the run's top workflow, release.yml, not a file it calls. Off until the
-  # repository variable OPENVSX is true. --skip-duplicate keeps a re-run from failing.
+  # repository variable OPENVSX is true. --skip-duplicate keeps a re-run from failing. Each
+  # extension (gitpro, llmpro) has its own trusted publisher registration.
   openvsx:
     needs: github
     if: vars.OPENVSX == 'true'
@@ -206,7 +208,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npx --yes ovsx@1.2.0 publish --packagePath dist/*.vsix --trusted-publishing --skip-duplicate
+      - run: |
+          for vsix in dist/gitpro-*.vsix dist/llmpro-*.vsix; do
+            npx --yes ovsx@1.2.0 publish --packagePath "$vsix" --trusted-publishing --skip-duplicate
+          done
 
   mcp-registry:
     needs: [check, pypi]

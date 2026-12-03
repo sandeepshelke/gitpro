@@ -24,7 +24,7 @@ from gitpro.config import ConfigError
 from . import __version__
 from . import config as _config
 from . import notes as _notes
-from .config import Config, fill
+from .config import Config, Marketplace, fill
 
 MARKETPLACE_QUERY = "https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery"
 REGISTRY = "https://registry.modelcontextprotocol.io"
@@ -369,22 +369,28 @@ def start(cfg: Config, acc: forge.Account, v: str, head: str, yes: bool) -> Opti
 
 def vsix(cfg: Config, acc: forge.Account, v: str, run_id: int, jobs: List[dict]) -> None:
     """After the run: when the Marketplace job didn't publish (skipped, or not in the run), download and
-    check the VSIX for an upload by hand, and wait until the Marketplace lists v. When the job published,
-    verify() waits for the listing."""
+    check each VSIX the Marketplace doesn't list yet for an upload by hand, and wait until it lists v.
+    When the job published, verify() waits for the listing."""
     m = cfg.marketplace
     if m is None:
         return
     job = job_named(jobs, m.job)
     if job is not None and job.get("conclusion") == "success":
         return
-    listed = marketplace_versions(m.extension)
+    for extension in m.extensions:
+        _upload_by_hand(cfg, acc, v, run_id, extension)
+
+
+def _upload_by_hand(cfg: Config, acc: forge.Account, v: str, run_id: int, extension: str) -> None:
+    m = cfg.marketplace
+    listed = marketplace_versions(extension)
     if listed is not None and v in listed:
-        say(f"✓ the Marketplace lists {v}")
+        say(f"✓ the Marketplace lists {_ext(m, extension)}{v}")
         return
     if not m.vsix:
         raise Stop(f"the {m.job} job didn't publish and [channel.vscode-marketplace] names no vsix to "
                    f"upload by hand; see {run_url(cfg, run_id)}")
-    name = fill(m.vsix, v)
+    name = m.vsix_of(extension, v)
     dest = downloads() / f"{cfg.name}-{v}"
     dest.mkdir(parents=True, exist_ok=True)
     gh_ok(acc, ["release", "download", cfg.tag_of(v), "-R", cfg.repo, "--dir", str(dest), "--clobber",
@@ -401,27 +407,34 @@ def vsix(cfg: Config, acc: forge.Account, v: str, run_id: int, jobs: List[dict])
     say(f"✓ {path} matches SHA256SUMS")
     if not open_url(m.publisher_url):
         say(f"Open {m.publisher_url}")
-    say(f"Upload {path} with ⋯ → Update. Waiting for the Marketplace to list {v}…")
-    wait_listed(cfg, v, run_id, path)
+    say(f"Upload {path} with ⋯ → Update. Waiting for the Marketplace to list {_ext(m, extension)}{v}…")
+    wait_listed(cfg, v, run_id, path, extension)
 
 
-def wait_listed(cfg: Config, v: str, run_id: int, path: Path) -> None:
+def _ext(m: Marketplace, extension: str) -> str:
+    """The extension's name and a space where the Marketplace channel has more than one, else nothing."""
+    return f"{extension} " if m.also else ""
+
+
+def wait_listed(cfg: Config, v: str, run_id: int, path: Path, extension: Optional[str] = None) -> None:
     """Poll until the Marketplace lists v, or Stop after MARKETPLACE_WAIT. path: the VSIX to upload by hand."""
     m = cfg.marketplace
+    extension = extension or m.extension
+    what = f"{_ext(m, extension)}{v}"
     began = now()
     deadline, remind = began + MARKETPLACE_WAIT, began + MARKETPLACE_REMIND
     while now() < deadline:
         sleep(MARKETPLACE_POLL)
-        listed = marketplace_versions(m.extension)
+        listed = marketplace_versions(extension)
         if listed is not None and v in listed:
-            say(f"✓ the Marketplace lists {v}")
+            say(f"✓ the Marketplace lists {what}")
             return
         if now() >= remind:
             remind += MARKETPLACE_REMIND
             asked = "it could not be asked" if listed is None else f"it lists {', '.join(listed[:3]) or 'nothing'}"
-            say(f"… {mins(now() - began)}: the Marketplace doesn't list {v} yet ({asked}); waiting up to "
+            say(f"… {mins(now() - began)}: the Marketplace doesn't list {what} yet ({asked}); waiting up to "
                 f"{MARKETPLACE_WAIT // 60} minutes. Upload {path} if you haven't.")
-    raise Stop(f"the Marketplace doesn't list {v} after {MARKETPLACE_WAIT // 60} minutes; upload {path} at "
+    raise Stop(f"the Marketplace doesn't list {what} after {MARKETPLACE_WAIT // 60} minutes; upload {path} at "
                f"{m.publisher_url}, then run again with --run {run_id}")
 
 
@@ -583,12 +596,16 @@ def checks(cfg: Config, acc: Optional[forge.Account], v: str, openvsx: bool,
         server = f"{REGISTRY}/v0.1/servers/{urllib.parse.quote(name, safe='')}/versions/{v}"
         late.append((f"the MCP Registry has {name} {v}", lambda server=server: http(server)[0] == 200))
     if cfg.marketplace:
-        ext = cfg.marketplace.extension
-        late.append((f"the Marketplace lists {v}", lambda: v in (marketplace_versions(ext) or [])))
-    if cfg.openvsx:
-        api = f"{OPENVSX}/{cfg.openvsx.extension}/{v}"
-        late.append((f"Open VSX lists {v}", lambda: http(api)[0] == 200) if openvsx
-                    else (f"Open VSX: the {cfg.openvsx.job} job didn't run; not checked", None))
+        for ext in cfg.marketplace.extensions:
+            late.append((f"the Marketplace lists {_ext(cfg.marketplace, ext)}{v}",
+                         lambda ext=ext: v in (marketplace_versions(ext) or [])))
+    if cfg.openvsx and not openvsx:
+        late.append((f"Open VSX: the {cfg.openvsx.job} job didn't run; not checked", None))
+    elif cfg.openvsx:
+        for ext in cfg.openvsx.extensions:
+            api = f"{OPENVSX}/{ext}/{v}"
+            late.append((f"Open VSX lists {ext + ' ' if cfg.openvsx.also else ''}{v}",
+                         lambda api=api: http(api)[0] == 200))
     if cfg.site:
         site = cfg.site
         host = urllib.parse.urlparse(site.url).netloc or site.url

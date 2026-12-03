@@ -1,10 +1,10 @@
 name: Marketplace
 
-# Publishes the VSIX attached to a GitHub release, signing in with a
-# Microsoft Entra managed identity through GitHub OIDC, so no secret is
-# stored (Azure DevOps retires global PATs on 2026-12-01). Needs repository
-# variables AZURE_CLIENT_ID and AZURE_TENANT_ID; without them it does
-# nothing. The identity is a Contributor of publisher yantrakar, added by
+# Publishes the VSIXs attached to a GitHub release, gitpro's and llmpro's,
+# signing in with a Microsoft Entra managed identity through GitHub OIDC, so
+# no secret is stored (Azure DevOps retires global PATs on 2026-12-01). Needs
+# repository variables AZURE_CLIENT_ID and AZURE_TENANT_ID; without them it
+# does nothing. The identity is a Contributor of publisher yantrakar, added by
 # the profile ID that a run with `whoami` prints. Setup: spec 20 section 14.
 on:
   workflow_call:
@@ -59,4 +59,6 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.vsix' --dir dist
           cd vscode && npm ci
           npx vsce verify-pat yantrakar --azure-credential
-          npx vsce publish --packagePath ../dist/*.vsix --skip-duplicate --azure-credential
+          for vsix in ../dist/gitpro-*.vsix ../dist/llmpro-*.vsix; do   # yantrakar.gitpro, then yantrakar.llmpro
+            npx vsce publish --packagePath "$vsix" --skip-duplicate --azure-credential
+          done

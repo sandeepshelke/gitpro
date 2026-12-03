@@ -91,3 +91,44 @@ def test_the_llmpro_package_is_built_tested_and_published_with_gitpro():
     assert "for dir in . llmpro/pypi; do" in registry and '"https://pypi.org/pypi/$package/$VERSION/json"' in registry
     toml = (ROOT / "releasepro.toml").read_text(encoding="utf-8")
     assert '"llmpro-{v}-py3-none-any.whl", "llmpro-{v}.tar.gz"' in toml
+
+
+def test_llmpro_goes_wherever_gitpro_goes():
+    """0.5.1 (spec 20 section 17): every channel that publishes gitpro names llmpro too, and the
+    GitHub release carries llmpro's wheel, sdist and VSIX next to gitpro's."""
+    import tomllib
+    cfg = tomllib.loads((ROOT / "releasepro.toml").read_text(encoding="utf-8"))["channel"]
+    assert {k for k, t in cfg.items() if "also" in t} == set(cfg) - {"github", "site"}
+    assert cfg["vscode-marketplace"]["also"] == ["yantrakar.llmpro"] and cfg["openvsx"]["also"] == ["yantrakar/llmpro"]
+    assert cfg["vscode-marketplace"]["vsix"] == "{name}-{v}.vsix"
+    for kind in ("-py3-none-any.whl", ".tar.gz", ".vsix"):
+        assert f"gitpro-{{v}}{kind}" in cfg["github"]["assets"] and f"llmpro-{{v}}{kind}" in cfg["github"]["assets"]
+
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    jobs = release.split("\njobs:\n", 1)[1]
+    block = {m.group(1): m.group(2) for m in re.finditer(r"^  ([a-z-]+):\n((?:    .*\n|\n)*)", jobs, re.M)}
+    build = block["build"]
+    assert build.index("npx vsce package --out ../dist/") < build.index("python3 ../scripts/llmpro_vsix.py ../dist") \
+        < build.index("sha256sum")
+    assert "for vsix in dist/gitpro-*.vsix dist/llmpro-*.vsix; do" in block["openvsx"]
+    marketplace = (ROOT / ".github/workflows/marketplace.yml").read_text(encoding="utf-8")
+    assert "for vsix in ../dist/gitpro-*.vsix ../dist/llmpro-*.vsix; do" in marketplace
+    assert "--packagePath ../dist/*.vsix" not in marketplace and "--packagePath dist/*.vsix" not in release
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert ci.index("npx vsce package\n") < ci.index("python3 ../scripts/llmpro_vsix.py .")
+
+
+def test_the_llmpro_extension_is_gitpros_renamed():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    try:
+        import llmpro_vsix
+    finally:
+        sys.path.pop(0)
+    import json
+    gitpro = json.loads((ROOT / "vscode/package.json").read_text(encoding="utf-8"))
+    llmpro = llmpro_vsix.manifest(gitpro)
+    assert llmpro["name"] == llmpro["displayName"] == "llmpro" and llmpro["publisher"] == "yantrakar"
+    assert {k for k in gitpro if llmpro[k] != gitpro[k]} == set(llmpro_vsix.RENAMED)
+    assert len(llmpro["keywords"]) <= 10 and gitpro["description"] in llmpro["description"]
+    readme = llmpro_vsix.README.read_text(encoding="utf-8")
+    assert "# llmpro for VS Code" in readme and "itemName=yantrakar.gitpro" in readme
