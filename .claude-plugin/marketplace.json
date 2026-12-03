@@ -3,12 +3,17 @@
   "owner": {
     "name": "Yantrakar"
   },
-  "description": "Claude Code plugin for the gitpro CLI",
+  "description": "Claude Code plugins for the gitpro and llmpro CLIs",
   "plugins": [
     {
       "name": "gitpro",
       "source": "./",
       "description": "gitpro skill, wrong-identity hook and read-only MCP server for the gitpro CLI"
+    },
+    {
+      "name": "llmpro",
+      "source": "./llmpro",
+      "description": "One store for your assistants' chats, memories and skills, kept free of secrets, with git identity checks."
     }
   ]
 }

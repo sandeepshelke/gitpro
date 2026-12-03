@@ -1,18 +1,11 @@
-# How llmpro releases, run by releasepro (https://github.com/sandeepshelke/releasepro).
-# Spec: docs/spec/21-releasepro.md.
+# llmpro ships inside gitpro, which the releasepro.toml at the repo root releases. This file
+# gives llmpro's own CHANGELOG.md to `releasepro notes --check` (run it in this folder) and
+# keeps the version that `llmpro --version` prints in one place.
 
 [release]
-repo = "sandeepshelke/llmpro"
+repo = "sandeepshelke/gitpro"
 version_file = "src/llmpro/VERSION"   # the first word of line 1 is X.Y.Z
-branch = "main"
-workflow = "release.yml"
-preflight = ["gitpro why"]            # must exit 0 before a run starts
-
-[channel.github]
-assets = ["llmpro-{v}-py3-none-any.whl", "llmpro-{v}.tar.gz", "SHA256SUMS", "ANNOUNCEMENT.md"]
-
-[channel.pypi]
-project = "llmpro"
+tag = "llmpro-v{v}"
 
 [notes]
 changelog = "CHANGELOG.md"

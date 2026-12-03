@@ -6,14 +6,11 @@ Claude Code, Codex, Copilot, Copilot CLI and opencode each keep their own chats,
 
 ## Install
 
-You need Python 3.11 or later and git.
+You need Python 3.11 or later and git. llmpro is part of gitpro: installing gitpro installs the `llmpro` command too, and with it the git identity features.
 
-    pipx install llmpro
-
-For the git identity features, install gitpro too. Either of these works:
-
-    pipx install "llmpro[git]"
     pipx install gitpro
+
+The separate llmpro package on PyPI stopped at 0.1.4; if you have it, run `pipx uninstall llmpro` first. `llmpro --version` prints llmpro's own version, which moves apart from gitpro's.
 
 ## Set up
 
@@ -56,8 +53,8 @@ llmpro gives assistants three things.
 
 The plugin brings the skill, the MCP server and a hook in one step.
 
-    /plugin marketplace add sandeepshelke/llmpro
-    /plugin install llmpro@llmpro
+    /plugin marketplace add sandeepshelke/gitpro
+    /plugin install llmpro@gitpro
 
 The hook runs before each Bash call. If gitpro is installed and can check commands, llmpro hands the call to `gitpro agent-check`. Otherwise it does nothing and never blocks. If gitpro's own plugin is enabled too, the check runs twice. Keep one of them.
 

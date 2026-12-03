@@ -62,7 +62,7 @@ class Gitpro:
 
     def _probe(self):
         if not self.path:
-            return Status('missing', 'gitpro is not installed', 'pipx install gitpro, or pipx install "llmpro[git]"')
+            return Status('missing', 'gitpro is not installed', 'pipx install gitpro')
 
         def too_old(why):
             return Status('too_old', why, 'pipx upgrade gitpro')

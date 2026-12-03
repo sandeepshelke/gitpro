@@ -62,9 +62,10 @@ def test_the_release_notes_come_from_the_changelog():
     assert "--generate-notes" not in jobs
     assert block["github"].count("--notes-file notes/RELEASE_NOTES.md") == 2
     assert block["github"].count("notes/ANNOUNCEMENT.md") == 2
-    head = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
-    assert re.search(r"^env:\n  RELEASEPRO: releasepro==\d+\.\d+\.\d+ ", head, re.M)
+    # releasepro ships in this package (0.5.0): the release runs its own, never one from PyPI
+    assert "releasepro==" not in (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
     assert re.findall(r"pip install \S*releasepro\S*", jobs) == []
-    assert jobs.count('pip install "$RELEASEPRO"') == 2
+    assert "- run: pip install .   #" in block["check"]
+    assert "pip install dist/gitpro-*.whl" in block["build"]
     toml = (ROOT / "releasepro.toml").read_text(encoding="utf-8")
     assert '"ANNOUNCEMENT.md"' in toml and 'changelog = "CHANGELOG.md"' in toml

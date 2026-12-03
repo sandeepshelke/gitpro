@@ -64,4 +64,4 @@ llmpro keeps the chats, memories, instruction files and skills of every AI assis
 
 ## If llmpro is not found
 
-Tell the user to run `pipx install llmpro`, then `llmpro setup -n`. Do not install it yourself.
+Tell the user to run `pipx install gitpro` (it installs llmpro), then `llmpro setup -n`. Do not install it yourself.

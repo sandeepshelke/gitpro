@@ -74,18 +74,20 @@ def test_plugin_json():
     plugin = load('.claude-plugin', 'plugin.json')
     assert plugin['name'] == 'llmpro'
     assert 'version' not in plugin  # Claude Code then uses the commit of the plugin folder
-    market = load('.claude-plugin', 'marketplace.json')
+    market = json.loads((ROOT.parent / '.claude-plugin' / 'marketplace.json').read_text())
     assert 'version' not in market and all('version' not in p for p in market['plugins'])
     assert plugin['description']
     assert plugin['author'] == {'name': 'Yantrakar'}
-    assert plugin['repository'] == 'https://github.com/sandeepshelke/llmpro'
+    assert plugin['repository'] == 'https://github.com/sandeepshelke/gitpro'
     assert plugin['license'] == 'MIT'
 
 
 def test_marketplace_json():
-    market = load('.claude-plugin', 'marketplace.json')
-    assert market['name'] == 'llmpro'
-    assert [(p['name'], p['source']) for p in market['plugins']] == [('llmpro', './')]
+    """The plugin is listed in gitpro's marketplace, at the repo root, since llmpro moved into gitpro (0.5.0)."""
+    assert not (ROOT / '.claude-plugin' / 'marketplace.json').exists()
+    market = json.loads((ROOT.parent / '.claude-plugin' / 'marketplace.json').read_text())
+    assert market['name'] == 'gitpro'
+    assert ('llmpro', './llmpro') in [(p['name'], p['source']) for p in market['plugins']]
 
 
 def test_mcp_json():

@@ -1,6 +1,6 @@
 # Git identities (needs gitpro)
 
-llmpro does not do git identities itself. The separate tool gitpro does. llmpro finds the `gitpro` program ($LLMPRO_GITPRO, else PATH), reads `gitpro --version --json`, and uses it. If gitpro is missing or older than 0.4, the git features are hidden and nothing else breaks. To add it: `pipx install gitpro`, or `pipx install "llmpro[git]"`.
+llmpro does not do git identities itself. The separate tool gitpro does. llmpro finds the `gitpro` program ($LLMPRO_GITPRO, else PATH), reads `gitpro --version --json`, and uses it. If gitpro is missing or older than 0.4, the git features are hidden and nothing else breaks. llmpro ships inside gitpro (`pipx install gitpro`), so it is there unless `$LLMPRO_GITPRO` points elsewhere.
 
 ## What you get when gitpro is installed
 

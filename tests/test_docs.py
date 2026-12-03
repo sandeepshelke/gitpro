@@ -397,7 +397,7 @@ def test_manifests_parse():
     assert "hooks" in _json("hooks/hooks.json")
     assert _json(".mcp.json")["mcpServers"]["gitpro"]["args"] == ["mcp"]
     market = _json(".claude-plugin/marketplace.json")
-    assert [p["name"] for p in market["plugins"]] == ["gitpro"]
+    assert [(p["name"], p["source"]) for p in market["plugins"]] == [("gitpro", "./"), ("llmpro", "./llmpro")]
     # the plugin's hook and server need gitpro on the plain sh PATH; the description says so
     assert "PATH" in plugin["description"] and INSTALL in plugin["description"]
 
