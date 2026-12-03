@@ -80,6 +80,7 @@ jobs:
           node-version: 22
       - run: pip install build
       - run: python -m build --outdir dist .
+      - run: pip install dist/*.whl            # its dependencies (rich) for the smoke test
       - run: python tests/smoke_wheel.py dist/*.whl
       - name: VS Code extension
         working-directory: vscode
