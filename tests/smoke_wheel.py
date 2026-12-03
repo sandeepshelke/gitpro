@@ -32,46 +32,29 @@ def smoke(wheel: Path) -> None:
             return json.loads(result.stdout)
 
         version = cli("--version", "--json")
-        assert {"preflight.v1", "run.v1", "approval-policy.v1", "operation-reconcile.v1"} <= set(version["capabilities"])
-        schema = cli("change", "propose", "--schema")
-        assert "approval_policy" in schema
-        proposal = cli("change", "propose", "--request", "-", text=json.dumps({
-            "version": 1, "kind": "configure",
-            "toml": '[default]\nname = "Fixture"\nemail = "fixture@local.test"\n'}))
-        assert proposal["decision"] == "needs_approval"
-        assert cli("change", "apply", "--plan-id", proposal["plan_id"], "-y", code=2)["decision"] == "needs_approval"
-        assert not (home / ".gitconfig").exists()
-        source, policy = root / "proposal.json", root / "operator.json"
-        source.write_text(json.dumps(proposal))
-        policy.write_text(json.dumps({"version": 1, "rules": [{
-            "id": "ci-smoke", "kinds": ["configure", "undo"],
-            "config_paths": [proposal["request"]["config_path"]], "repo_roots": [],
-            "write_paths": [c["path"] for c in proposal["changes"]], "write_roots": []}]}))
-        source.chmod(0o600)
-        policy.chmod(0o600)
-        args = ("change", "apply", "--plan-id", proposal["plan_id"], "--proposal", str(source),
-                "--approval-policy", str(policy), "-y")
-        applied = cli(*args)
-        assert applied["status"] == "applied" and applied["authority"]["kind"] == "policy"
-        assert cli(*args)["replayed"]
-        assert cli("change", "status", "--plan-id", proposal["plan_id"])["authority"] == applied["authority"]
-        assert cli("change", "propose", "--request", "-", text=json.dumps({
-            "version": 1, "kind": "regenerate"}))["status"] == "no_changes"
-        undo = cli("change", "propose", "--request", "-", text=json.dumps({
-            "version": 1, "kind": "undo", "change_id": proposal["plan_id"]}))
-        source.write_text(json.dumps(undo))
-        assert cli("change", "apply", "--plan-id", undo["plan_id"], "--proposal", str(source),
-                   "--approval-policy", str(policy), "-y")["status"] == "applied"
-        assert not (home / ".gitconfig").exists()
+        assert {"setup", "why", "scan.lost", "pin.remove", "dry-run-defaults.v1"} <= set(version["capabilities"])
+        assert not {"run.v1", "doctor", "which.json", "mcp.install"} & set(version["capabilities"])   # 0.5.0
+        config = home / ".config/gitpro.toml"
+        config.parent.mkdir(mode=0o700)
+        config.write_text('[default]\nname = "Fixture"\nemail = "fixture@local.test"\n')
+        config.chmod(0o600)
+        preview = cli("setup", "-n", "--json", code=1)
+        assert preview["command"] == "setup" and not (home / ".gitconfig").exists()
+        assert cli("plan", "--json", code=2)["error"] == "gitpro plan was removed in 0.5.0; use: gitpro setup -n"
+        assert cli("check", "--json", code=1) == preview                          # alias of setup -n
+        written = subprocess.run([sys.executable, "-m", "gitpro", "setup", "-y", "--agent", "none"], cwd=root,
+                                 env=env, capture_output=True, text=True, timeout=60)
+        assert written.returncode == 0 and (home / ".gitconfig").exists(), (written.stdout, written.stderr)
+        assert cli("setup", "-n", "--agent", "none", "--json")["pending"] == []     # nothing left to do: exit 0
         message = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
-        default = {t["name"] for t in cli("mcp", text=message)["result"]["tools"]}
-        enabled = {t["name"] for t in cli("mcp", "--allow-execution", text=message)["result"]["tools"]}
-        assert {"propose_change", "change_status", "reconcile_operation"} <= default
-        assert not {"run_operation", "apply_change", "recover_change"} & default
-        assert {"run_operation", "apply_change", "recover_change"} <= enabled
-        assert not any("approve" in name for name in enabled)
-        print(f"Wheel {version['version']}: isolated policy/apply/replay/undo and MCP gates passed.")
-
+        tools = {t["name"] for t in cli("mcp", text=message)["result"]["tools"]}
+        assert tools == {"why", "setup", "scan", "audit", "env", "report"}, tools
+        for module in ("llmpro", "releasepro"):                                    # one wheel, three commands
+            shown = subprocess.run([sys.executable, "-m", module, "--version"], cwd=root, env=env,
+                                   capture_output=True, text=True, timeout=30)
+            assert shown.returncode == 0 and shown.stdout.startswith(module), (module, shown.stdout, shown.stderr)
+        print(f"Wheel {version['version']}: setup preview/write, tombstone, alias, MCP tools and the "
+              "llmpro/releasepro modules passed.")
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:

@@ -85,8 +85,8 @@ so under "Decisions" and justify it.
    went right. One symbol per kind of line, everywhere (section 5). `--json`
    on every command that reports something, so the VS Code extension, the MCP
    server and agents read the same data people see.
-7. **Minimal dependencies.** Python >= 3.9 (section 11 lists what that
-   forbids). Required: `rich` (and `tomli` on < 3.11). Optional extra `tui`:
+7. **Minimal dependencies.** Python >= 3.11 since 0.5.0 (section 11 lists the older
+   3.9 forms src/gitpro still keeps). Required: `rich`. Optional extra `tui`:
    `textual`. New packages use the standard library (the MCP server too). A
    new dependency needs a written justification in its package file.
 8. **Tests run offline** with a temporary `HOME` (`tests/conftest.py::home`)
@@ -536,7 +536,9 @@ network. Every subprocess in a test has a timeout.
 
 ## 11. Python 3.9 rules (all packages; 01 §6)
 
-CI tests 3.9. New modules start with `from __future__ import annotations`.
+Since 0.5.0 the floor is 3.11 (llmpro needs it) and CI no longer runs 3.9;
+src/gitpro keeps these rules, and the AST test still checks them, until they are
+dropped on purpose. New modules start with `from __future__ import annotations`.
 Forbidden: `match`, `zip(strict=)`, `dataclass(slots=, kw_only=)`,
 `datetime.UTC`, `X | Y` at runtime (`isinstance`, aliases), `tomllib`
 without the `tomli` fallback (`config._load_toml` wraps it), `str.removeprefix`

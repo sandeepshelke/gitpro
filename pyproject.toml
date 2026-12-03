@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "gitpro"
 dynamic = ["version"]
-description = "Per-remote git identities (name, email, SSH key, commit signing) from one TOML file"
+description = "Per-remote git identities (name, email, SSH key, commit signing) from one TOML file; with llmpro and releasepro"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Yantrakar" }, { name = "Sandeep Shelke" }]
-requires-python = ">=3.9"
-dependencies = ['tomli>=1.1; python_version < "3.11"', "rich>=13"]
+requires-python = ">=3.11"
+dependencies = ["rich>=13"]
 keywords = ["git", "ssh", "identity", "gitconfig", "includeif", "signing"]
 classifiers = [
     "Environment :: Console",
@@ -32,21 +32,29 @@ Documentation = "https://github.com/sandeepshelke/gitpro/blob/main/docs/guide.md
 Issues = "https://github.com/sandeepshelke/gitpro/issues"
 "VS Code extension" = "https://marketplace.visualstudio.com/items?itemName=yantrakar.gitpro"
 
+[project.entry-points."llmpro.plugins"]
+memory = "llmpro.plugins.memory:plugin"
+secrets = "llmpro.plugins.secrets:plugin"
+git = "llmpro.plugins.git:plugin"
+
 [project.scripts]
 gitpro = "gitpro.hot:main"
+llmpro = "llmpro.cli:main"
+releasepro = "releasepro.cli:main"
 
 [tool.hatch.version]
 path = "src/gitpro/VERSION"
 pattern = '\A(?P<version>\d+\.\d+\.\d+)'
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/gitpro"]
+packages = ["src/gitpro", "llmpro/src/llmpro", "releasepro/src/releasepro"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "skills/gitpro/SKILL.md" = "gitpro/skill/SKILL.md"   # the one source of the skill; setup -n compares copies to it
+"llmpro/skills/llmpro" = "llmpro/skills/llmpro"
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/gitpro", "/skills/gitpro/SKILL.md", "/README.md", "/LICENSE"]
+include = ["/src/gitpro", "/skills/gitpro/SKILL.md", "/llmpro/src/llmpro", "/llmpro/skills/llmpro", "/releasepro/src/releasepro", "/README.md", "/LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

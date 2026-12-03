@@ -50,7 +50,6 @@ def register(sub, common, confirm) -> None:
                         "'none' sets up no agent (default: Claude Code when it is installed)")
     p.add_argument("--no-passphrase", action="store_true",
                    help="create missing SSH keys without a passphrase (not advised)")
-    p.add_argument("--write", action="store_true", help=argparse.SUPPRESS)   # before 0.4 setup saved only with it
     p.set_defaults(func=cmd_setup)
     capability("setup", "setup.dry-run", "setup.learn")
 

@@ -1,7 +1,7 @@
 import * as assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Result } from "../cli";
-import { LiveCapabilities, loadCapabilities, lostBody, lostCall, missing, parseCapabilities, settingsCall, setupCall,
+import { configChoices, LiveCapabilities, loadCapabilities, lostBody, lostCall, missing, parseCapabilities, settingsCall, setupCall,
   unpinCall, UPDATE } from "../capabilities";
 
 test("parseCapabilities reads --version --json; an old CLI's text is null", () => {
@@ -73,6 +73,13 @@ test("unpinCall: pin --remove -y with pin.remove, else unpin (-y with dry-run-de
   assert.deepEqual(unpinCall(has("pin.remove", "dry-run-defaults.v1"), "/r"), ["pin", "--remove", "-y", "/r"]);
   assert.deepEqual(unpinCall(has("dry-run-defaults.v1"), "/r"), ["unpin", "-y", "/r"]);
   assert.deepEqual(unpinCall(has(), "/r"), ["unpin", "/r"]);
+});
+
+test("configChoices: 0.5.0 (setup, no init.discover) offers only Set Up; older CLIs keep init", () => {
+  assert.deepEqual(configChoices(has("setup")), ["Set Up"]);
+  assert.deepEqual(configChoices(has("setup", "init.discover")), ["Set Up", "Create with Discovery", "Create from Example"]);
+  assert.deepEqual(configChoices(has("init.discover")), ["Create with Discovery", "Create from Example"]);
+  assert.deepEqual(configChoices(has()), ["Create from Example"]);
 });
 
 test("setupCall: --write only for a 0.3 CLI (dry-run defaults, no deprecations)", () => {

@@ -1,6 +1,6 @@
 """Fixes from the 0.4.0 review (PR 20): keys over an orphan .pub, a FIFO reflog, the walk deadline, scan --fix
-with worktrees, -n on pin, scan and audit, scan --lost's exit code, the deprecation of guard install and of a
-failing --json command, and the undo of a settings file gitpro created."""
+with worktrees, -n on pin, scan and audit, scan --lost's exit code, guard install and a
+failing --json command (deprecated in 0.4.0, removed in 0.5.0), and the undo of a settings file gitpro created."""
 import json
 import os
 import subprocess
@@ -135,7 +135,7 @@ def test_audit_fix_n_shows_only(home, cfg, tmp_path, monkeypatch, capsys):
     assert git(repo, "rev-parse", "HEAD") == before
 
 
-# ---------------------------------------------------------------- exit codes and deprecations
+# ---------------------------------------------------------------- exit codes and removed commands
 
 def test_scan_lost_exits_1_when_it_finds_lost_work(cfg, tmp_path, capsys):
     cfg()
@@ -146,18 +146,18 @@ def test_scan_lost_exits_1_when_it_finds_lost_work(cfg, tmp_path, capsys):
     assert run("scan", "--lost", str(tmp_path / "empty")) == 0
 
 
-def test_guard_install_from_the_hot_path_is_deprecated(home, monkeypatch, capsys):
-    monkeypatch.delenv("GITPRO_NO_DEPRECATION")
-    hot.main(["guard", "install"])                                 # a preview: nothing written
-    assert "gitpro guard install without --repo is deprecated" in capsys.readouterr().err
+def test_guard_install_from_the_hot_path_is_removed(home, capsys):
+    assert hot.main(["guard", "install"]) == 2
+    assert capsys.readouterr().err == "✗ gitpro guard install was removed in 0.5.0; use: gitpro setup\n"
+    assert not list(home.iterdir())                                # nothing written
 
 
-def test_a_failing_deprecated_command_still_carries_the_field(cfg, tmp_path, monkeypatch, capsys):
+def test_a_removed_command_under_json_names_the_replacement(cfg, tmp_path, capsys):
     cfg()
-    monkeypatch.delenv("GITPRO_NO_DEPRECATION")
     assert run("which", "--json", str(tmp_path / "missing")) == 2
     rep = out_json(capsys)
-    assert rep["ok"] is False and rep["deprecated"] == {"removed_in": "0.5.0", "use": "gitpro why --json"}
+    assert rep == {"ok": False, "command": "which",
+                   "error": "gitpro which was removed in 0.5.0; use: gitpro why --json"}
 
 
 # ---------------------------------------------------------------- the undo of a file gitpro created

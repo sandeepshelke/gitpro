@@ -88,6 +88,13 @@ export function unpinCall(caps: Pick<Capabilities, "has">, dir: string): string[
     : ["unpin", ...(caps.has("dry-run-defaults.v1") ? ["-y"] : []), dir];
 }
 
+/** What Open Config offers for a missing config: Set Up with `setup`, Create with Discovery with `init.discover`,
+ * and Create from Example (`init FILE`) unless the CLI is 0.5.0 or later, which has setup but no init. */
+export function configChoices(caps: Pick<Capabilities, "has">): string[] {
+  return [...(caps.has("setup") ? ["Set Up"] : []), ...(caps.has("init.discover") ? ["Create with Discovery"] : []),
+    ...(caps.has("setup") && !caps.has("init.discover") ? [] : ["Create from Example"])];
+}
+
 /** The Set Up terminal: `setup -c FILE`; a 0.3 CLI (dry-run defaults, no deprecations) needs `--write` to save. */
 export function setupCall(caps: Pick<Capabilities, "has">, file: string): string[] {
   const write = caps.has("dry-run-defaults.v1") && !caps.has("deprecations.v1");

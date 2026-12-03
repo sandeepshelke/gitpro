@@ -1,7 +1,7 @@
 """`gitpro audit`: commits made as the wrong one of your identities, commits made with an AI agent, and the
 trailer policy of the repo's identity.
 
-Reading only, except `--rewrite`: it replays the unpushed commits of the current branch with git plumbing
+Reading only, except `--fix`: it replays the unpushed commits of the current branch with git plumbing
 (`commit-tree`, then one `update-ref` guarded by the old tip), fixing only the offending commits and
 keeping every date; it never runs `rebase`, never touches pushed commits, the index or the work tree.
 """
@@ -500,7 +500,7 @@ def _still_wrong(report) -> Optional[str]:
 
 
 def refuse_rewrite(data: dict) -> Optional[str]:
-    """Why --rewrite cannot run on this audit, or None. 'nothing' when there is nothing to do."""
+    """Why --fix cannot run on this audit, or None. 'nothing' when there is nothing to do."""
     top = Path(data["repo"])
     if data["wrong_author"] is None:
         return "no identity for this repo; nothing to rewrite to"
@@ -544,13 +544,13 @@ def rewrite(data: dict, exp_name: str, exp_email: str) -> dict:
     if old != chain[-1][0]:
         raise ConfigError(f"{branch} changed while {PROG} was running; nothing written")
     fix = {w["sha"] for w in data["wrong_author"]}
-    script = undo.write("audit --rewrite", [_undo_line(top, branch, old, old)], what=f"branch {branch} of {top}")
+    script = undo.write("audit --fix", [_undo_line(top, branch, old, old)], what=f"branch {branch} of {top}")
     try:
         new, changed, mapping = replay(top, chain, fix, data["_offending"], exp_name, exp_email)
         text = script.read_text(encoding="utf-8").replace(_undo_line(top, branch, old, old),
                                                           _undo_line(top, branch, old, new))
         files.atomic_write(script, text, 0o700)
-        r = _git(top, "update-ref", "-m", f"{PROG} audit --rewrite", f"refs/heads/{branch}", new, old,
+        r = _git(top, "update-ref", "-m", f"{PROG} audit --fix", f"refs/heads/{branch}", new, old,
                  ok=range(256))
         if r.returncode:
             raise ConfigError(f"{branch} changed while {PROG} was running; nothing written")
@@ -697,15 +697,14 @@ def _preview(data: dict, exp) -> List[str]:
     noted = len(notes_of(top, replayed))
     if noted:
         lines.append(f"  {noted} note{'s are' if noted != 1 else ' is'} copied to the new commit{'s' * (noted != 1)}")
-    lines.append(f"  then: git -C {_sh(resolve._tilde(data['repo']))} update-ref -m 'gitpro audit --rewrite' "
+    lines.append(f"  then: git -C {_sh(resolve._tilde(data['repo']))} update-ref -m 'gitpro audit --fix' "
                  f"refs/heads/{shlex.quote(branch)} <new tip> {rw['_chain'][-1][0][:12]}")
     return lines
 
 
 def cmd_audit(args) -> int:
     as_json = jsonout.wants_json(args)
-    flag = "--rewrite" if getattr(args, "rewrite_flag", False) else "--fix"   # errors name the flag given
-    args.rewrite = args.rewrite or getattr(args, "rewrite_flag", False)
+    flag = "--fix"
     if args.rewrite and getattr(args, "agents", False):
         raise ConfigError(f"{flag} needs the author audit; drop --agents")
     show_only = bool(args.rewrite and args.dry_run and preview_only(args))
@@ -792,9 +791,8 @@ def register(sub, common, confirm) -> None:
     w.add_argument("--authors", action="store_true", help="only the wrong-author audit")
     sp.add_argument("--fix", dest="rewrite", action="store_true",
                     help="fix the unpushed wrong-author commits (asks first; writes an undo script)")
-    sp.add_argument("--rewrite", dest="rewrite_flag", action="store_true", help=argparse.SUPPRESS)  # 0.4: --fix
     dry_run(sp)
     sp.add_argument("--json", action="store_true", help="machine-readable output")
     sp.add_argument("-v", "--verbose", action="store_true", help="list every commit, not the first ten")
     sp.set_defaults(func=cmd_audit)
-    capability("audit", "audit.rewrite", "audit.fix", "trailers")
+    capability("audit", "audit.rewrite", "audit.fix", "trailers")   # audit.rewrite: the --rewrite alias

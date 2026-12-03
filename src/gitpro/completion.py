@@ -17,12 +17,11 @@ from typing import Dict, List, Optional, Tuple
 
 PROG = "gitpro"
 SHELLS = ("bash", "zsh", "fish")
-VALUE_KINDS = ("identities", "kinds", "hooks", "shells")
+VALUE_KINDS = ("identities", "hooks", "shells")
 HOOK_NAMES = ("pre-commit", "pre-push", "commit-msg")
 # (command path, option or positional dest) -> --values kind; "*" matches any command.
 DYNAMIC: Dict[Tuple[str, str], str] = {
     ("*", "--identity"): "identities",
-    ("lost", "--only"): "kinds",
     ("*", "hook"): "hooks",
     ("completion", "shell"): "shells",
 }
@@ -145,14 +144,6 @@ def _values(kind: str, config_path=None) -> List[str]:
             from . import config
             path, how = config.find(config_path, Path.home())
             return [i.id for i in config.load_all(path, how).identities]
-        if kind == "kinds":
-            try:
-                import importlib
-                lost = importlib.import_module("gitpro.lost")   # 03; honours sys.modules (unlike `from . import`)
-            except ImportError:
-                return []
-            kinds = getattr(lost, "KINDS", None) or getattr(lost, "ALL_KINDS", None) or ()
-            return [str(k) for k in kinds]
         if kind == "hooks":
             return list(HOOK_NAMES)
         if kind == "shells":

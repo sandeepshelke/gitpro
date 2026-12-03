@@ -1,6 +1,7 @@
 """06 guard: global chained git hooks (pre-commit / pre-push identity guard), against real git in a temp HOME."""
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -11,8 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from conftest import DEFAULT_CONFIG, TIMEOUT, git, repo_with_remote, run, set_git_hooks_sandbox, slowdown
-from gitpro import guard, plan, render
+from conftest import (DEFAULT_CONFIG, TIMEOUT, apply_files, git, repo_with_remote, run, set_git_hooks_sandbox,
+                      slowdown)
+from gitpro import cli, guard, plan, render
+from gitpro.config import ConfigError
 
 WORK = "git@github.com:corp-org/app.git"
 REAL_GITPRO = """
@@ -20,6 +23,7 @@ import io
 sys.stdin = io.TextIOWrapper(io.BytesIO(stdin))
 sys.exit(__import__("gitpro.hot").hot.main(argv))
 """
+SETUP = ("setup", "-y", "--agent", "none")
 STUBS = ["applypatch-msg", "pre-applypatch", "post-applypatch", "prepare-commit-msg", "post-commit",
          "pre-merge-commit", "pre-rebase", "post-checkout", "post-merge", "pre-receive", "update",
          "proc-receive", "post-receive", "post-update", "pre-auto-gc", "post-rewrite",
@@ -43,6 +47,13 @@ def gitc(repo: Path, *args: str, **env: str) -> subprocess.CompletedProcess:
                           env=dict(os.environ, **env), timeout=TIMEOUT)
 
 
+def pending(with_guard: bool = False) -> list:
+    """The Git, SSH and guard files setup would still write (what `gitpro plan` listed before 0.5.0)."""
+    from gitpro import setup
+    cfg, env = cli._load_all(argparse.Namespace(config=None, home=Path.home()))
+    return setup._changes(cfg, env, with_guard)
+
+
 def no_gitpro_path() -> str:
     """PATH without any directory that holds a gitpro (uv and the venv put theirs on PATH)."""
     return os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
@@ -59,9 +70,8 @@ def g(home, cfg, fake_bin, monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def installed(g, capsys):
-    assert run("guard", "install", "-y") == 0
-    capsys.readouterr()
+def installed(g):
+    apply_files(guard=True)
     return g
 
 
@@ -123,12 +133,10 @@ def test_hook_names():
         assert n not in render.HOOK_NAMES
 
 
-# ---------------------------------------------------------------- 1, 2: install
+# ---------------------------------------------------------------- 1, 2: install (gitpro setup)
 
-def test_install_global(g, tmp_path, capsys):
-    assert run("guard", "install", "-y") == 0
-    out = capsys.readouterr().out
-    assert "guard installed" in out and "↩ undo: gitpro guard uninstall" in out and "'gitpro apply' keeps" in out
+def test_setup_writes_the_global_guard(installed, tmp_path, capsys):
+    g = installed
     d = hooks_dir(g)
     names = sorted(p.name for p in d.iterdir())
     assert names == sorted([*render.HOOK_NAMES, "README"])
@@ -148,25 +156,26 @@ def test_install_global(g, tmp_path, capsys):
     assert st["ok"] and st["command"] == "guard status" and st["installed"] == "global"
     assert all(st["hooks"][n] for n in render.HOOK_NAMES) and st["system_hooks_path"] is None
     assert guard.status()["installed"] == "global"
-    # idempotent
-    assert run("guard", "install", "-y") == 0
-    assert "already installed" in capsys.readouterr().out
+    assert pending(with_guard=True) == []     # idempotent
 
 
-def test_install_without_tty_writes_nothing(g, capsys):
-    assert run("guard", "install") == 0
-    assert "Dry run" in capsys.readouterr().out
+def test_setup_installs_the_guard(g, capsys):
+    assert run(*SETUP) == 0
+    assert guard.status()["installed"] == "global" and (hooks_dir(g) / "pre-push").is_file()
+
+
+def test_global_guard_install_is_removed(g, capsys):
+    assert run("guard", "install") == 2
+    assert "gitpro guard install was removed in 0.5.0; use: gitpro setup" in capsys.readouterr().err
+    assert run("guard", "install", "-y", "--json") == 2
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False and "removed in 0.5.0" in json.dumps(out)
     assert not hooks_dir(g).exists() and not (g / ".gitconfig-gitpro-guard").exists()
     assert "gitpro-guard" not in (g / ".gitconfig-identities").read_text()
-    assert run("guard", "install", "--json") == 0
-    assert json.loads(capsys.readouterr().out)["dry_run"] is True
 
 
-def test_install_json_and_uninstall_json(g, capsys):
-    assert run("guard", "install", "-y", "--json") == 0
-    out = json.loads(capsys.readouterr().out)
-    assert out["ok"] and out["command"] == "guard install" and len(out["changes"]) == 20 + 3
-    assert Path(out["undo"]).is_file()
+def test_uninstall_json_and_undo(installed, capsys):
+    g = installed
     assert run("guard", "uninstall", "-y", "--json") == 0
     out = json.loads(capsys.readouterr().out)
     assert out["ok"] and len(out["changes"]) == 20 + 3 and Path(out["undo"]).is_file()
@@ -175,69 +184,42 @@ def test_install_json_and_uninstall_json(g, capsys):
     assert (hooks_dir(g) / "pre-commit").is_file() and guard.status()["installed"] == "global"
 
 
-def test_install_undo_script(g, capsys):
-    before = (g / ".gitconfig-identities").read_text()
-    assert run("guard", "install", "-y") == 0
-    script = sorted((g / ".local/state/gitpro").glob("guard-undo-*.sh"))[-1]
-    assert sh(["sh", str(script)]).returncode == 0
-    assert (g / ".gitconfig-identities").read_text() == before
-    assert not hooks_dir(g).exists() and not (g / ".gitconfig-gitpro-guard").exists()   # empty dir removed too
-    assert guard.status()["installed"] == "none"
-
-
-def test_install_refuses_before_apply(home, monkeypatch, cfg, capsys):
-    set_git_hooks_sandbox(monkeypatch, home)
-    cfg(apply=False)
-    assert run("guard", "install", "-y") == 2
-    assert "gitpro apply first" in capsys.readouterr().err
-    assert not hooks_dir(home).exists()
-
-
-def test_install_refuses_hand_written_file(g, capsys):
+def test_setup_leaves_hand_written_hook_alone(g, capsys):
     d = hooks_dir(g)
     d.mkdir(parents=True)
     (d / "pre-commit").write_text("#!/bin/sh\necho mine\n")
-    assert run("guard", "install", "-y") == 2
-    assert "not written by gitpro" in capsys.readouterr().err
+    assert run(*SETUP) == 0
+    assert "not written by gitpro" in capsys.readouterr().out
     assert (d / "pre-commit").read_text() == "#!/bin/sh\necho mine\n"
+    assert not (g / ".gitconfig-gitpro-guard").exists()
 
 
-# ---------------------------------------------------------------- 3: plan / apply / uninstall
+# ---------------------------------------------------------------- 3: setup / uninstall
 
 def test_guard_hooks_true_in_toml(g, cfg, capsys, tmp_path):
     cfg(DEFAULT_CONFIG + "\n[guard]\nhooks = true\n")
     assert (hooks_dir(g) / "pre-push").is_file() and (g / ".gitconfig-gitpro-guard").is_file()
-    assert run("plan") == 0
-    assert "up to date" in capsys.readouterr().out
-    assert run("apply", "-y") == 0
-    assert "up to date" in capsys.readouterr().out
-    assert run("guard", "install", "-y") == 0
-    assert "already installed" in capsys.readouterr().out
+    assert pending() == []
     assert run("uninstall", "-y") == 0
     assert not any(p.is_file() for p in hooks_dir(g).rglob("*")) if hooks_dir(g).exists() else True
     assert not (g / ".gitconfig-gitpro-guard").exists() and not (g / ".gitconfig-identities").exists()
 
 
-def test_install_then_apply_keeps_hooks_and_uninstall_removes(installed, cfg, capsys):
+def test_installed_guard_stays_and_guard_uninstall_removes(installed, cfg, capsys):
     g = installed
-    assert run("plan") == 0
-    assert "up to date" in capsys.readouterr().out
-    assert run("apply", "-y") == 0
-    assert "up to date" in capsys.readouterr().out
+    assert pending() == []
     # changing the config keeps the include and the hooks
     cfg(DEFAULT_CONFIG.replace("Work Me", "Work Me Too"))
     assert (hooks_dir(g) / "pre-commit").is_file()
     assert "gitpro-guard" in (g / ".gitconfig-identities").read_text()
-    assert run("plan") == 0
-    assert "up to date" in capsys.readouterr().out
+    assert pending() == []
     assert run("guard", "uninstall", "-y") == 0
     out = capsys.readouterr().out
     assert "guard removed" in out and "↩ undo: sh" in out
     assert not hooks_dir(g).exists() and not (g / ".gitconfig-gitpro-guard").exists()
     assert "gitpro-guard" not in (g / ".gitconfig-identities").read_text()
-    assert run("plan") == 0
-    assert "up to date" in capsys.readouterr().out
-    assert run("apply", "-y") == 0
+    assert pending() == []
+    apply_files()
     assert not hooks_dir(g).exists()
     assert run("guard", "uninstall", "-y") == 0
     assert "nothing to remove" in capsys.readouterr().out
@@ -433,12 +415,12 @@ def test_rendered_scripts_parse():
 
 def test_chain_to(g, cfg, tmp_path, capsys):
     old = tmp_path / "oldhooks"
-    old.mkdir()
+    old.mkdir(mode=0o755)          # chain_to refuses a dir others can write, whatever the umask
     order = tmp_path / "order"
     (old / "pre-commit").write_text(f'#!/bin/sh\necho chain >> "{order}"\n')
     (old / "pre-commit").chmod(0o755)
     cfg(DEFAULT_CONFIG + f'\n[guard]\nchain_to = "{old}"\n')
-    assert run("guard", "install", "-y") == 0
+    apply_files(guard=True)
     repo = repo_with_remote(tmp_path, "app", WORK)
     write_hook(repo, "pre-commit", f'echo repo >> "{order}"\n')
     assert gcommit(repo).returncode == 0
@@ -451,17 +433,14 @@ def test_chain_to(g, cfg, tmp_path, capsys):
 def test_chain_to_validation(g, cfg, tmp_path, capsys):
     path = cfg(apply=False)
     path.write_text(DEFAULT_CONFIG + f'\n[guard]\nchain_to = "{hooks_dir(g)}"\n')
-    assert run("guard", "install", "-y") == 2
-    assert "chain_to" in capsys.readouterr().err
+    with pytest.raises(ConfigError, match="chain_to"):
+        apply_files(guard=True)
     loose = tmp_path / "loose"
     loose.mkdir()
     loose.chmod(0o777)
     path.write_text(DEFAULT_CONFIG + f'\n[guard]\nchain_to = "{loose}"\n')
-    assert run("guard", "install", "-y") == 2
-    assert "writable" in capsys.readouterr().err
-    path.write_text(DEFAULT_CONFIG + f'\n[guard]\nchain_to = "{tmp_path / "missing"}"\n')
-    assert run("guard", "install", "-y") == 2
-    assert "not a directory" in capsys.readouterr().err
+    with pytest.raises(ConfigError, match="writable"):
+        apply_files(guard=True)
     assert not hooks_dir(g).exists()
 
 
@@ -510,7 +489,7 @@ def test_broken_gitpro_never_blocks(work, fake_bin, body, rc):
 
 def test_no_gitpro_anywhere(g, monkeypatch, tmp_path, fake_bin):
     monkeypatch.setattr(plan, "gitpro_bin", lambda: "")
-    assert run("guard", "install", "-y") == 0
+    apply_files(guard=True)
     (fake_bin.path / "gitpro").unlink()
     monkeypatch.setenv("PATH", no_gitpro_path())
     repo = repo_with_remote(tmp_path, "app", WORK)
@@ -524,7 +503,7 @@ def test_fallback_gitpro_bin_is_used(g, monkeypatch, tmp_path, fake_bin):
     alt.mkdir()
     shutil.move(str(fake_bin.path / "gitpro"), str(alt / "gitpro"))
     monkeypatch.setattr(plan, "gitpro_bin", lambda: str(alt / "gitpro"))
-    assert run("guard", "install", "-y") == 0
+    apply_files(guard=True)
     monkeypatch.setenv("PATH", no_gitpro_path())
     repo = repo_with_remote(tmp_path, "app", WORK)
     git(repo, "config", "user.email", "wrong@x")
@@ -654,6 +633,7 @@ def test_pre_push_loads_destination_identity_policy(work, cfg, installed, tmp_pa
     pol.write_text('[policy]\nname = "Personal"\nversion = 1\n'
                    '[[rule]]\nhost = "github.com"\nowners = ["me"]\n'
                    'allowed_email_domains = ["personal.test"]\n')
+    pol.chmod(0o600)                  # a policy file others can write is ignored, whatever the test's umask
     cfg(DEFAULT_CONFIG.replace('id = "personal"', f'id = "personal"\npolicy = "{pol}"'))
     bare = tmp_path / "remotes" / "personal.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True, timeout=TIMEOUT)
@@ -737,16 +717,18 @@ def test_lfs(work, fake_bin):
 
 def test_foreign_hooks_path(g, cfg, tmp_path, capsys):
     other = tmp_path / "elsewhere"
-    other.mkdir()
+    other.mkdir(mode=0o755)
     subprocess.run(["git", "config", "--global", "core.hooksPath", str(other)], check=True, timeout=TIMEOUT)
     assert run("guard", "status") == 0
     assert "not gitpro" in capsys.readouterr().out
-    assert run("guard", "install", "-y") == 2
-    err = capsys.readouterr().err
-    assert "core.hooksPath is already" in err and "global" in err
+    with pytest.raises(ConfigError, match="core.hooksPath is already") as e:
+        apply_files(guard=True)
+    assert "global" in str(e.value)
+    assert run(*SETUP) == 0
+    assert "commit guard not set up" in capsys.readouterr().out
     assert not hooks_dir(g).exists()
     cfg(DEFAULT_CONFIG + f'\n[guard]\nchain_to = "{other}"\n')
-    assert run("guard", "install", "-y") == 0
+    apply_files(guard=True)
     repo = repo_with_remote(tmp_path, "app", WORK)
     assert git(repo, "config", "core.hooksPath") == str(hooks_dir(g))
 
@@ -756,7 +738,7 @@ def test_toml_hooks_refuse_foreign_hooks_path(g, cfg, tmp_path, capsys):
     other.mkdir()
     subprocess.run(["git", "config", "--global", "core.hooksPath", str(other)], check=True, timeout=TIMEOUT)
     cfg(DEFAULT_CONFIG + "\n[guard]\nhooks = true\n", apply=False)
-    assert run("apply", "-y") == 2
+    assert run(*SETUP) == 2
     assert "core.hooksPath is already" in capsys.readouterr().err
     assert not hooks_dir(g).exists()
 
@@ -770,8 +752,8 @@ def test_system_hooks_path(g, monkeypatch, tmp_path, capsys):
     assert "⚠ system gitconfig sets core.hooksPath = /x" in capsys.readouterr().err
     assert run("guard", "status", "--json") == 0
     assert json.loads(capsys.readouterr().out)["system_hooks_path"] == "/x"
-    assert run("guard", "install", "-y") == 2
-    assert "system" in capsys.readouterr().err
+    with pytest.raises(ConfigError, match="system"):
+        apply_files(guard=True)
 
 
 def test_status_never_raises(home, monkeypatch):
@@ -984,13 +966,13 @@ def test_qa_push_to_checkout_stub_keeps_update_instead(installed, tmp_path):
     assert gitc(dest, "status", "--porcelain").stdout == ""
 
 
-def test_qa_chain_to_validated_on_apply(g, cfg, tmp_path, capsys):
+def test_qa_chain_to_validated_on_setup(g, cfg, tmp_path, capsys):
     loose = tmp_path / "loose"
     loose.mkdir()
     loose.chmod(0o777)
     path = cfg(apply=False)
     path.write_text(DEFAULT_CONFIG + f'\n[guard]\nhooks = true\nchain_to = "{loose}"\n')
-    assert run("apply", "-y") == 2
+    assert run(*SETUP) == 2
     assert "writable" in capsys.readouterr().err
     assert not (hooks_dir(g) / "pre-commit").exists()
 
@@ -1050,7 +1032,7 @@ def test_home_repo_local_hooks_path_is_not_foreign(g, capsys):
     subprocess.run(["git", "init", "-q", str(g)], check=True, timeout=TIMEOUT)
     git(g, "config", "core.hooksPath", ".githooks")
     assert guard.foreign_hooks_path(g) == []
-    assert run("guard", "install", "-y") == 0
+    apply_files(guard=True)
     capsys.readouterr()
     st = guard.status()
     assert st["installed"] == "global" and st["foreign_hooks_path"] == []
@@ -1060,8 +1042,9 @@ def test_chain_advice_is_absolute(g, tmp_path, capsys):
     assert guard.chain_advice("~/hooks") == f'set [guard] chain_to = "{g}/hooks" so gitpro runs those hooks too'
     assert "relative" in guard.chain_advice(".githooks") and "chain_to =" not in guard.chain_advice(".githooks")
     git(tmp_path, "config", "--global", "core.hooksPath", "~/team-hooks")
-    assert run("guard", "install", "-y") == 2
-    assert f'chain_to = "{g}/team-hooks"' in capsys.readouterr().err
+    with pytest.raises(ConfigError) as e:
+        apply_files(guard=True)
+    assert f'chain_to = "{g}/team-hooks"' in str(e.value)
 
 
 def test_hook_timeout_probe(fake_bin, monkeypatch):
@@ -1139,36 +1122,22 @@ def test_latin1_subject_is_reported(work):
     assert r.returncode != 0 and "committed as me@personal.test" in r.stderr and "latin-1" in r.stderr, r.stderr
 
 
-def test_doctor_section(g, capsys):
-    class Ctx:
-        home = g
-    out = guard.doctor_section(Ctx())
-    assert out["status"] == "skipped" and "guard install" in out["summary"]
-    assert run("guard", "install", "-y") == 0
-    capsys.readouterr()
-    out = guard.doctor_section(Ctx())
-    assert out["status"] == "ok" and out["problems"] == [] and "on_mismatch = block" in out["summary"]
-    (hooks_dir(g) / "post-merge").unlink()
-    out = guard.doctor_section(Ctx())
-    assert out["status"] == "error" and "post-merge" in out["problems"][0]["message"]
-
-
 def test_gitpro_uninstall_removes_empty_hooks_dir(installed, capsys):
     assert run("uninstall", "-y") == 0
     assert not hooks_dir(installed).exists() and not (installed / ".gitconfig-gitpro-guard").exists()
 
 
-def test_chain_to_revalidated_on_every_apply(g, cfg, tmp_path, capsys):
+def test_chain_to_revalidated_on_every_setup(g, cfg, tmp_path, capsys):
     chain = tmp_path / "chain"
     chain.mkdir()
     chain.chmod(0o755)
     path = cfg(apply=False)
     path.write_text(DEFAULT_CONFIG + f'\n[guard]\nhooks = true\nchain_to = "{chain}"\n')
-    assert run("apply", "-y") == 0
+    assert run(*SETUP) == 0
     assert (hooks_dir(g) / "pre-commit").exists()
     chain.chmod(0o777)
     capsys.readouterr()
-    assert run("apply", "-y") == 2
+    assert run(*SETUP) == 2
     assert "writable" in capsys.readouterr().err
 
 
@@ -1216,24 +1185,18 @@ def test_warn_once_file_is_per_commit(work, g, fake_bin):
 
 def test_missing_chain_to_warns_and_renders_without_chain(g, cfg, tmp_path, capsys):
     chain = tmp_path / "chain"
-    chain.mkdir()
+    chain.mkdir(mode=0o755)
     path = cfg(apply=False)
     path.write_text(DEFAULT_CONFIG + f'\n[guard]\nhooks = true\nchain_to = "{chain}"\n')
-    assert run("apply", "-y") == 0
+    assert run(*SETUP) == 0
     assert guard._chain_of(hooks_dir(g) / "pre-commit") == str(chain)
     chain.rmdir()
     guard._WARNED_MISSING.clear()
     capsys.readouterr()
-    assert run("apply", "-y") == 0
+    assert run(*SETUP) == 0
     err = capsys.readouterr().err
     assert f"⚠ [guard] chain_to {chain} does not exist" in err and "remove chain_to" in err
     assert guard._chain_of(hooks_dir(g) / "pre-commit") is None
-
-    class Ctx:
-        home = g
-        cfg = __import__("gitpro.config", fromlist=["x"]).load_all(path, "flag")
-    out = guard.doctor_section(Ctx())
-    assert out["status"] == "warning" and "does not exist" in out["problems"][0]["message"]
 
 
 def test_where_redacts_url_credentials():

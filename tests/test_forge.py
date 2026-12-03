@@ -505,23 +505,6 @@ def test_config_online_never_hard_fails(home, cfg, gh, capsys, monkeypatch):
     assert rc == 0 and j["online"] is False and j["warnings"]
 
 
-# ---------------------------------------------------------------- 13 repo_exists (01's, unchanged)
-
-def test_repo_exists_states(gh):  # 13
-    gh(views={"me/new": {"nameWithOwner": "me/new"}, "me/old": {"nameWithOwner": "me/new"}})
-    acc = forge.Account("github.com", "gh", "me")
-    assert forge.repo_exists(acc, "me/gone")[0] == "missing"
-    assert forge.repo_exists(acc, "me/old") == ("renamed", "me/new")
-    assert forge.repo_exists(acc, "me", "new") == ("ok", None)
-
-
-def test_repo_exists_unknown(fake_bin):  # 13
-    fake_bin.add("gh", 'if argv[:2] == ["auth", "token"]:\n    print("T"); sys.exit(0)\n'
-                       'print("error connecting to api.github.com", file=sys.stderr); sys.exit(1)')
-    assert forge.repo_exists(forge.Account("github.com", "gh", "me"), "me/x") == (
-        "unknown", "error connecting to api.github.com")
-
-
 # ---------------------------------------------------------------- 14 glab
 
 GLAB_CFG = """\

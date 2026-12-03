@@ -167,15 +167,15 @@ def go(world: World, capsys, *argv: str):
 def record_world(world: World, monkeypatch, capsys) -> None:
     """Crash and denial records made the way production makes them."""
     from gitpro import agents, guard
-    real = cli.cmd_check
+    real = cli.cmd_scan
 
     def boom(args):
         canary_local = CANARY_EMAIL     # noqa: F841 - a local that must never reach the record
         raise KeyError(f"{CANARY_EMAIL} {world.home}")
     with monkeypatch.context() as m:
-        m.setattr(cli, "cmd_check", boom)
-        assert run("check") == 2
-    assert cli.cmd_check is real
+        m.setattr(cli, "cmd_scan", boom)
+        assert run("scan") == 2
+    assert cli.cmd_scan is real
     payload = {"session_id": "s1", "cwd": str(world.repo), "hook_event_name": "PreToolUse",
                "tool_name": "Bash", "tool_input": {"command": "git commit -m x", "description": "d"}}
     with monkeypatch.context() as m:
@@ -681,13 +681,13 @@ def test_client_and_message_limits(world, capsys):
 
 # ================================================================ the MCP tool
 
-def test_draft_report_tool_is_clean_and_sends_nothing(world, monkeypatch, capsys):
+def test_report_tool_is_clean_and_sends_nothing(world, monkeypatch, capsys):
     from test_mcp import call_msg, init, rpc
     record_world(world, monkeypatch, capsys)
     for args in ({"path": str(world.repo), "message": "it broke"}, {"kind": "crash"}, {"kind": "denial"}):
-        out = rpc(init(), call_msg("draft_report", args))[1]["result"]
+        out = rpc(init(), call_msg("report", args))[1]["result"]
         assert out["isError"] is False, out
         assert_clean(out["content"][0]["text"], world, "mcp result")
-    out = rpc(init(), call_msg("draft_report", {"message": f"mail {CANARY_EMAIL} from {world.home}"}))[1]["result"]
+    out = rpc(init(), call_msg("report", {"message": f"mail {CANARY_EMAIL} from {world.home}"}))[1]["result"]
     assert_clean(out["content"][0]["text"], world, "mcp message")      # redacted, or refused: never echoed
     assert world.fake_bin.calls("gh") == [] and world.opened == []

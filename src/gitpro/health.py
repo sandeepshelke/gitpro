@@ -4,9 +4,6 @@ The private key is never opened by gitpro: it is only stat()ed, and `ssh-keygen 
 /dev/null, 5 s timeout, stdout discarded) is the one passphrase probe. Public keys are read for their
 type, fingerprint (`ssh-keygen -l`) and material. The network is used only by `auth` (ssh -T, its whole
 purpose) and, with --online, through forge.run (gh/glab, token in the child's env only).
-
-doctor (16) calls check_keys(cfg, online=..., announce=False) and auth(cfg, identities, timeout); both
-return a dict with status/summary/problems/details next to their data, and print nothing.
 """
 from __future__ import annotations
 
@@ -658,12 +655,6 @@ _GREETINGS = [
 ]
 
 
-def parse_greeting(text: str) -> Tuple[Optional[str], Optional[str]]:
-    """(forge, login) from what `ssh -T` printed; (None, None) when nothing is recognised."""
-    forge_name, login, _line = _greeting(text)
-    return forge_name, login
-
-
 def _greeting(text: str) -> Tuple[Optional[str], Optional[str], str]:
     """(forge, login, the line that matched)."""
     for forge_name, rx in _GREETINGS:
@@ -1189,8 +1180,6 @@ def _keys_handler(args: argparse.Namespace) -> Optional[int]:
         return fail(f"keys {extra[0]} needs --health or --upload", args) if extra else None
     if args.health and args.upload:
         return fail("keys: use --health or --upload, not both", args)
-    if args.generate or args.no_passphrase:
-        return fail("keys: --generate cannot be combined with --health/--upload", args)
     if args.health:
         bad = [f for f, v in (("--identity", args.identity), ("--title", args.title), ("--yes", args.yes)) if v]
         if bad:

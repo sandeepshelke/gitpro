@@ -1,4 +1,4 @@
-"""08 audit: wrong-author and agent-authored commits, the trailer policy, `--rewrite` (spec 08 §10, tests 1-12)."""
+"""08 audit: wrong-author and agent-authored commits, the trailer policy, `--fix` (spec 08 §10, tests 1-12)."""
 from __future__ import annotations
 
 import json
@@ -100,12 +100,12 @@ def test_unpushed_wrong_committer(repo, capsys):
 
 
 def test_errors_name_the_flag_given(repo, capsys):
-    """--fix is the name that stays in 0.5.0; the deprecated --rewrite keeps its 0.3.4 errors."""
+    """Since 0.5.0 --rewrite is an alias of --fix (spec 22 section 10.4), so both errors name --fix."""
     for flag in ("--fix", "--rewrite"):
         rc, _, err = audit_text(capsys, str(repo), flag, "--agents")
-        assert rc == 2 and f"{flag} needs the author audit; drop --agents" in err
+        assert rc == 2 and "--fix needs the author audit; drop --agents" in err
         rc, out, _ = audit_text(capsys, str(repo), flag, "--json")   # with --json the error is JSON on stdout
-        assert rc == 2 and f"--json needs -y with {flag} (there is no terminal to confirm on)" in out
+        assert rc == 2 and "--json needs -y with --fix (there is no terminal to confirm on)" in out
 
 
 def test_colleague_author_is_never_flagged(repo, capsys):
@@ -199,7 +199,7 @@ def test_rewrite_fixes_only_the_offenders(repo, capsys, home, cfg):
     assert raw.stdout.endswith(b"\n\nbody line\n\nCo-Authored-By: Pat <pat@corp.test>\n\n")    # trailing blank line kept
     assert git(repo, "status", "--porcelain") == status == ""
     after = git(repo, "reflog", "show", "--format=%gs", "refs/heads/main").splitlines()
-    assert after[1:] == reflog and after[0] == "gitpro audit --rewrite"
+    assert after[1:] == reflog and after[0] == "gitpro audit --fix"
     assert not (repo / ".git/rebase-merge").exists()
 
     rc, data = audit_json(capsys, str(repo))

@@ -75,7 +75,7 @@ def test_setup_creates_minimal_private_config_without_applying(home, monkeypatch
     assert not (home / ".ssh" / "id_work").exists()                    # no key asked for, none created
     out = capsys.readouterr().out
     assert "Setup will:" in out and "gitpro scan" in out
-    assert run("check") == 0                                             # nothing left for apply
+    assert run("setup", "-n") == 0                                       # nothing left to do
 
 
 def test_setup_allows_fallback_only(home, monkeypatch):
@@ -417,10 +417,10 @@ def test_exclusive_atomic_write_never_overwrites_an_entry(tmp_path, kind):
 # ---------------------------------------------------------------- the machine (spec 21)
 
 
-def test_setup_compat_write_flag_still_accepted(home, monkeypatch):
-    interact(monkeypatch, IDENTITY, [False, True, False, True])
-    assert run("setup", "--write") == 0
-    assert config.load_all(home / config.USER_CONFIG).identities
+def test_setup_write_flag_is_removed(home, capsys):
+    assert run("setup", "--write") == 2
+    assert capsys.readouterr().err == "✗ gitpro setup --write was removed in 0.5.0; use: gitpro setup\n"
+    assert not (home / config.USER_CONFIG).exists()
 
 
 def test_setup_existing_config_converges_unattended(home, capsys):
@@ -434,7 +434,7 @@ def test_setup_existing_config_converges_unattended(home, capsys):
     assert "Setup will:" in capsys.readouterr().out
     assert not (home / ".gitconfig").exists()
     assert run("setup", "-y") == 0
-    assert run("check") == 0 and plan.guard_installed(plan.Env(home))
+    assert run("setup", "-n") == 0 and plan.guard_installed(plan.Env(home))
     assert run("setup", "-n") == 0
     capsys.readouterr()
     assert run("setup", "-y") == 0
@@ -448,13 +448,13 @@ def test_setup_creates_missing_keys(home, capsys):
     assert not (home / ".gitconfig").exists()
     assert run("setup", "-y", "--no-passphrase") == 0
     assert (home / ".ssh" / "id_work.pub").is_file() and (home / ".ssh" / "id_personal.pub").is_file()
-    assert run("check") == 0
+    assert run("setup", "-n") == 0
 
 
 def test_setup_respects_guard_off(home):
     write_config(home, DEFAULT_CONFIG + "\n[guard]\nhooks = false\n")
     assert run("setup", "-y", "--no-passphrase") == 0
-    assert not plan.guard_installed(plan.Env(home)) and run("check") == 0
+    assert not plan.guard_installed(plan.Env(home)) and run("setup", "-n") == 0
 
 
 def test_setup_leaves_a_foreign_hooks_path(home, capsys):

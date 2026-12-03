@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { Capabilities, LiveCapabilities, loadCapabilities, setupCall, unpinCall } from "./capabilities";
+import { Capabilities, configChoices, LiveCapabilities, loadCapabilities, setupCall, unpinCall } from "./capabilities";
 import { Cli, exec, killAll, makeCli, redactText, ui } from "./cli";
 import { registerFeatures, repoDir } from "./features";
 import type { RootsSeam } from "./roots";
@@ -112,9 +112,7 @@ function registerCore(context: vscode.ExtensionContext, cli: Cli): void {
     "gitpro.openConfig": async () => {
       const file = configFile();
       if (!fs.existsSync(file)) {
-        const wizard = cli.caps.has("setup") ? ["Set Up"] : [];
-        const discover = cli.caps.has("init.discover") ? ["Create with Discovery"] : [];
-        const pick = await ui.info(`${file} does not exist.`, ...wizard, ...discover, "Create from Example");
+        const pick = await ui.info(`${file} does not exist.`, ...configChoices(cli.caps));
         if (pick === "Set Up") {
           setup();
           return;

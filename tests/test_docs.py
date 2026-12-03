@@ -24,10 +24,8 @@ GIT_URL = "git+https://github.com/sandeepshelke/gitpro.git"
 INSTALL = "pipx install gitpro"
 
 # Spec 17 §5: the commands that write, each of which the skill's table must mark as writing.
-WRITING = ["apply", "scan --fix", "pin", "unpin", "uninstall", "guard install", "guard uninstall",
-           "agent install", "agent uninstall", "mcp install", "mcp uninstall", "devcontainer --write",
-           "clone", "audit --rewrite", "keys --upload", "keys --generate", "init", "setup",
-           "change approve", "change apply", "change recover"]
+WRITING = ["scan --fix", "pin", "pin --remove", "uninstall", "guard install --repo", "guard uninstall",
+           "agent uninstall", "mcp uninstall", "clone", "audit --fix", "keys --upload", "setup"]
 
 
 # ---------------------------------------------------------------- the parser
@@ -62,10 +60,12 @@ def _options(chain) -> set:
 
 def test_parser_has_every_package():
     # a sanity check that the walk works and every package registered its commands
-    for path in ("why", "guard install", "agent status", "forge similar", "mcp install", "policy lint",
-                 "devcontainer", "prompt", "completion", "doctor", "lost", "audit", "clone", "env", "discover",
-                 "auth", "team", "scan", "agent-check", "guard check", "setup", "report"):
+    for path in ("why", "guard install", "agent uninstall", "forge similar", "mcp uninstall", "policy lint",
+                 "prompt", "completion", "audit", "clone", "env", "auth", "team", "scan", "agent-check",
+                 "guard check", "setup", "report", "pin"):
         assert path in PATHS, path
+    for path in ("doctor", "lost", "discover", "devcontainer", "init", "which", "agent install", "mcp install"):
+        assert path not in PATHS, path          # removed in 0.5.0: a tombstone or an alias, not a parser
 
 
 # ---------------------------------------------------------------- guide and SKILL name every command
@@ -292,9 +292,9 @@ def test_team_hint_is_a_real_command():
         assert len(words) == 4 and words[2] == "--policy", m.group(1)  # --policy needs its FILE
 
 
-def test_plain_check_is_documented_as_apply_check():
+def test_plain_check_is_documented_as_setup_preview():
     row = next(line for line in GUIDE.splitlines() if line.startswith("| `check` |"))
-    assert "`apply`" in row and "--repo" in row
+    assert "`setup -n`" in row and "--repo" in row
     assert "Plain `gitpro check`" in GUIDE and "never looks at policies" in GUIDE
     assert "Plain `check`" in SKILL and "never" in SKILL.split("Plain `check`", 1)[1][:80]
 
@@ -414,7 +414,7 @@ def _versions_module():
 # Files that must not carry the release version: it is written in src/gitpro/VERSION only. CHANGELOG, the
 # site's release history list and docs that name a past release on purpose are not in this list; the site's
 # version fields are placeholders (test_site_structured_data_is_the_release).
-NO_VERSION_COPIES = ["src/gitpro/__init__.py", "vscode/package.json", "vscode/package-lock.json", "server.json",
+NO_VERSION_COPIES = ["src/gitpro/__init__.py", "vscode/package.json", "server.json",
                      ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]
 
 
@@ -424,6 +424,9 @@ def test_version_is_written_in_one_place():
     for rel in NO_VERSION_COPIES:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert VERSION not in text, f"{rel} holds the release version {VERSION}; only src/gitpro/VERSION may"
+    # package-lock.json also pins dependencies, which may share the number (xml2js 0.5.0): only its root entries
+    lock = _json("vscode/package-lock.json")
+    assert VERSION not in (lock.get("version"), lock.get("packages", {}).get("", {}).get("version"))
     # VS Code loads no extension without a version (the integration test runs before --stamp): a placeholder
     assert _json("vscode/package.json")["version"] == "0.0.0" and "version" not in _json("server.json")
     assert not any("version" in p for p in _json("server.json")["packages"])
@@ -503,6 +506,13 @@ RELEASED_CAPABILITIES = frozenset({
     'operation-status.v1', 'policy', 'preflight.v1', 'prompt', 'report', 'run.v1', 'scan.roots', 'setup',
     'team', 'trailers', 'which.json', 'why', 'why.config',
 })
+# Taken away in 0.5.0 with the commands and tools deprecated in 0.4.0 (spec 22 section 10.4); CHANGELOG names each.
+REMOVED_CAPABILITIES = frozenset({
+    'agent.install', 'agent.status', 'approval-policy.v1', 'change-apply.v1', 'change-approve.v1',
+    'change-propose.v1', 'change-recover.v1', 'change-status.v1', 'check.json', 'devcontainer', 'devcontainer.write',
+    'discover', 'doctor', 'init.discover', 'lost', 'lost.online', 'mcp.install', 'operation-reconcile.v1',
+    'operation-status.v1', 'preflight.v1', 'run.v1', 'which.json',
+})
 
 
 def test_capabilities_only_grow_and_the_changelog_names_the_new_ones(tmp_path):
@@ -510,8 +520,12 @@ def test_capabilities_only_grow_and_the_changelog_names_the_new_ones(tmp_path):
     out = subprocess.run([sys.executable, "-m", "gitpro", "--version", "--json"], capture_output=True, text=True,
                          check=True, timeout=60, env=dict(os.environ, HOME=str(tmp_path)))
     caps = set(json.loads(out.stdout)["capabilities"])
-    assert RELEASED_CAPABILITIES <= caps, f"capabilities taken away: {sorted(RELEASED_CAPABILITIES - caps)}"
+    kept = RELEASED_CAPABILITIES - REMOVED_CAPABILITIES
+    assert kept <= caps, f"capabilities taken away: {sorted(kept - caps)}"
+    assert not REMOVED_CAPABILITIES & caps
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    removed = changelog.split("\n## ")[1].split("### Removed")[-1]      # the newest section
+    assert not [c for c in sorted(REMOVED_CAPABILITIES) if f"`{c}`" not in removed]
     unnamed = sorted(c for c in caps - RELEASED_CAPABILITIES if f"`{c}`" not in changelog)
     assert not unnamed, f"CHANGELOG.md does not name the new capabilities {unnamed}"
 
@@ -626,7 +640,7 @@ def test_llms_txt_lists_the_default_mcp_tools_and_real_docs():
     from gitpro import mcp
     assert LLMS.startswith("# gitpro\n\n> ")
     listed = set(re.search(r"Tools: (.+?)\. Register", LLMS)[1].replace("`", "").split(", "))
-    assert listed == {name for name, tool in mcp.TOOLS.items() if not tool.execution}
+    assert listed == set(mcp.TOOLS)
     for rel in re.findall(r"raw\.githubusercontent\.com/sandeepshelke/gitpro/main/([^)]+)\)", LLMS):
         assert (ROOT / rel).exists(), rel
     assert INSTALL in LLMS and 'href="/llms.txt"' in SITE

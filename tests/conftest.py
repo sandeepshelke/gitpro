@@ -1,6 +1,7 @@
 """Shared fixtures for every package (spec 01 §7, README §10). Nothing here touches the network or the real home."""
 from __future__ import annotations
 
+import argparse
 import contextlib
 import io
 import os
@@ -262,10 +263,19 @@ def fake_bin(tmp_path, monkeypatch) -> FakeBin:
 _KEY_RE = re.compile(r'^\s*ssh_key\s*=\s*"(~/[^"]+)"', re.M)
 
 
+def apply_files(*, guard: bool = False) -> None:
+    """Write the Git and SSH files of the config (what `apply -y` did before 0.5.0); with guard, also the
+    global guard hooks (what `guard install -y` did), as gitpro setup writes them with [guard] hooks = true."""
+    from gitpro import files, setup
+    os.umask(0o077)     # as cli.main does, so the files are as private as gitpro setup would write them
+    cfg, env = cli._load_all(argparse.Namespace(config=None, home=Path.home()))
+    files.apply(setup._changes(cfg, env, guard))
+
+
 @pytest.fixture
 def cfg(home, tmp_path) -> Callable[..., Path]:
     """cfg(text=None, *, apply=True): write a config (DEFAULT_CONFIG unless text is given), create every
-    ssh_key it names as an empty private file plus a fake .pub, run `apply -y` unless apply=False;
+    ssh_key it names as an empty private file plus a fake .pub, apply_files() unless apply=False;
     return the config path. May be called again to change the config."""
     def make(text: Optional[str] = None, *, apply: bool = True) -> Path:
         text = DEFAULT_CONFIG if text is None else text
@@ -280,9 +290,6 @@ def cfg(home, tmp_path) -> Callable[..., Path]:
                 pub.write_text(f"{FAKE_PUB} {priv.name}@gitpro.test\n")
         path = write_config(home, text)
         if apply:
-            out, err = io.StringIO(), io.StringIO()
-            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-                rc = cli.main(["apply", "-y"])
-            assert rc == 0, f"apply failed: {out.getvalue()}{err.getvalue()}"
+            apply_files()
         return path
     return make

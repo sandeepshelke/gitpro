@@ -9,7 +9,9 @@ Three layers keep private values out of a draft:
 from __future__ import annotations
 
 import os
+import platform
 import re
+import subprocess
 import sys
 import urllib.parse
 from dataclasses import dataclass, field
@@ -21,7 +23,6 @@ REPO = "sandeepshelke/gitpro"
 ISSUES_NEW = f"https://github.com/{REPO}/issues/new"
 ADVISORY_URL = f"https://github.com/{REPO}/security/advisories/new"
 KNOWN_HOSTS = ("github.com", "gitlab.com", "bitbucket.org", "codeberg.org", "git.sr.ht", "gitea.com")
-SECTIONS = ("title", "versions", "why", "crash", "denial", "message")
 MAX_URL = 7000          # bytes; a longer prefilled url is cut at a section boundary
 MAX_MESSAGE = 2000
 CLIENT_RE = re.compile(r"^[a-z][a-z0-9-]{0,20}/[0-9A-Za-z.+-]{1,32}$")
@@ -210,19 +211,23 @@ def _plain(value: Any, rx: "re.Pattern[str]", default: str = "unknown") -> str:
     return value if isinstance(value, str) and rx.match(value) else default
 
 
+def _tool_version(argv: list) -> str:
+    """The first line of `argv`'s version output (ssh -V prints to stderr), or ""."""
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return (r.stderr or r.stdout).strip().split("\n")[0] if r.returncode == 0 else ""
+
+
 def versions_section(client: Optional[str] = None) -> str:
     """Versions of gitpro, python, the OS, git and ssh, how gitpro was installed, and the --client string."""
-    from . import __version__, doctor
-    ctx = doctor.Ctx(Path.home())
-    try:
-        summary = doctor.check_versions(ctx)["summary"]
-    except Exception:   # noqa: BLE001 - versions are a courtesy
-        summary = ""
-    parts = summary.split(" · ")
-    ssh = parts[1] if len(parts) == 3 and parts[1] != "no ssh" else "unknown"
+    from . import __version__
+    m = re.search(r"\d+\.\d+(?:\.\d+)?\S*", _tool_version(["git", "--version"]))
+    ssh = _tool_version(["ssh", "-V"]).split(",")[0] or "unknown"
     install = "pipx" if "/pipx/venvs/" in sys.prefix.replace("\\", "/") else "pip"
-    rows = [("gitpro", __version__), ("python", ctx.versions.get("python")), ("os", ctx.versions.get("os")),
-            ("git", ctx.versions.get("git")), ("ssh", ssh), ("install", install)]
+    rows = [("gitpro", __version__), ("python", platform.python_version()), ("os", platform.system().lower()),
+            ("git", m[0] if m else ""), ("ssh", ssh), ("install", install)]
     lines = ["### Versions"] + [f"- {k}: {_plain(v, _VERSION_RE)}" for k, v in rows]
     if client:
         lines.append(f"- client: {client}")

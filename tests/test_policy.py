@@ -15,7 +15,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import pytest
 
-from conftest import TIMEOUT, git, repo_with_remote, run, set_git_hooks_sandbox, write_config
+from conftest import TIMEOUT, apply_files, git, repo_with_remote, run, set_git_hooks_sandbox, write_config
 from gitpro import config, policy, resolve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -363,7 +363,6 @@ def test_missing_policy_file(capsys, cfg, home):
 
 def test_machine_mode_missing_identity_policy(capsys, cfg, home):
     cfg(config_text("~/work/nope.toml"), apply=False)
-    assert policy.check_machine(config.load_all(home / ".config/gitpro.toml"))   # problems, never raises
     assert run("check", "--policy", str(policy_file(home / "x"))) == 2
     err = capsys.readouterr().err
     assert "✗ policy ~/work/nope.toml: not found (identity work-github)" in err
@@ -782,8 +781,7 @@ def test_guard_blocks_a_commit(home, cfg, fake_bin, monkeypatch, tmp_path, capsy
     fake_bin.add("gitpro", REAL_GITPRO)
     policy_file(home / "work")
     cfg(config_text(email="me@example.corp"))
-    assert run("guard", "install", "-y") == 0
-    capsys.readouterr()
+    apply_files(guard=True)
     repo = repo_with_remote(tmp_path, "app", APP)
 
     def gcommit(*pre: str, **env: str) -> subprocess.CompletedProcess:
@@ -1046,7 +1044,7 @@ def test_policy_cache(home, monkeypatch):
     assert len(parses) == 2
 
 
-# ---------------------------------------------------------------- capabilities, doctor
+# ---------------------------------------------------------------- capabilities, plain check
 
 def test_capabilities(capsys):
     assert run("--version", "--json") == 0
@@ -1055,16 +1053,10 @@ def test_capabilities(capsys):
 
 
 def test_plain_check_untouched(capsys, cfg):
+    """Without --policy, check is setup -n (0.5.0); a set-up config without a policy has nothing to do."""
     cfg(config_text().replace('policy = "~/work/gitpro-policy.toml"\n', ""))
-    assert run("check", "--json") == 0
-    assert out_json(capsys)["up_to_date"] is True
-
-
-def test_doctor_section(home, work_policy):
-    from gitpro import doctor
-    c = config.load_all(write_config(home, config_text(email="me@example.corp")))
-    sec = policy.doctor_section(doctor.Ctx(home=home, cfg=c))
-    assert sec["status"] == "error" and "sign = false" in sec["problems"][0]["message"]
-    c2 = config.load_all(write_config(home, config_text().replace('policy = "~/work/gitpro-policy.toml"\n', "")))
-    sec = policy.doctor_section(doctor.Ctx(home=home, cfg=c2))
-    assert sec["status"] == "ok" and "no policy" in sec["summary"]
+    assert run("setup", "-y", "--agent", "none") == 0
+    capsys.readouterr()
+    assert run("check", "--agent", "none", "--json") == 0
+    out = out_json(capsys)
+    assert out["command"] == "setup" and out["ok"] and out["dry_run"]

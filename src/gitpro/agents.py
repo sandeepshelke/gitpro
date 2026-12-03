@@ -1,5 +1,5 @@
 """AI agent hooks: `gitpro agent-check` (Claude Code PreToolUse, experimental Cursor/Gemini/generic) and
-`gitpro agent install|uninstall|status`.
+`gitpro agent uninstall`; gitpro setup installs the hooks.
 
 agent-check reads the agent's hook JSON on stdin, finds the git/gh/glab commands in the shell command
 the agent is about to run, and judges each repo the way the git guard does. On a mismatch it denies
@@ -1719,14 +1719,14 @@ def _edit(args: argparse.Namespace, removing: bool) -> int:
     from . import jsonfile, jsonout, undo
     command = "agent uninstall" if removing else "agent install"
     if args.json and not args.yes and not gargs.preview_only(args):
-        return gargs.fail("--write --json needs -y (there is no confirmation in JSON mode)", args)
+        return gargs.fail("--json needs -y (there is no confirmation in JSON mode)", args)
     agent = args.agent
     say = not args.json
     if agent not in INSTALL_CHOICES:
         return gargs.fail(f"unknown agent {agent!r}; choose from {', '.join(INSTALL_CHOICES)}", args)
     if agent in NO_HOOK:
-        msg = (f"{agent} has no pre-tool hook; use the git guard (gitpro guard install) and the MCP server "
-               f"(gitpro mcp) instead")
+        msg = (f"{agent} has no pre-tool hook; use the git guard ([guard] hooks = true, then gitpro setup) and the "
+               f"MCP server (gitpro mcp) instead")
         if args.json:                       # nothing was installed: a script must not read that as success
             return gargs.fail(msg, args)
         from . import view
@@ -1889,39 +1889,6 @@ def status_data(home: Path, explicit_config: Optional[Path] = None) -> dict:
             "gitpro_path": {"sh": plain, "login": login}, "warnings": warnings}
 
 
-def status(args: argparse.Namespace) -> int:
-    """`gitpro agent status` (also bare `gitpro agent`)."""
-    from . import jsonout, undo
-    home = Path(getattr(args, "home", None) or Path.home()).expanduser()
-    data = status_data(home, getattr(args, "config", None))
-    if getattr(args, "json", False):
-        jsonout.emit("agent status", data)
-        return 0
-    from . import view
-    for w in data["warnings"]:
-        view.warn(w)
-    print(f"agents:   [agents] hook = {data['mode']}")
-    c = data["agents"]["claude"]
-    where = [f"user {undo.tilde(Path(c['user']))}"] if c["user"] else []
-    where += [f"project {undo.tilde(Path(c['project']))}"] if c["project"] else []
-    hook = f"hook: {', '.join(where)}" if where else "hook: not installed → gitpro agent install"
-    plugin = f"plugin: enabled ({c['plugin']})" if c["plugin"] else "plugin: not enabled"
-    print(f"  {'claude':<8} {hook}; {plugin}")
-    for agent in EXPERIMENTAL:
-        a = data["agents"][agent]
-        line = (f"hook: user {undo.tilde(Path(a['user']))} (experimental)" if a["user"] else
-                f"not installed (experimental) → gitpro agent install --agent {agent} --experimental")
-        print(f"  {agent:<8} {line}")
-    g = data["guard_installed"]
-    guard = {True: "installed", False: "not installed → gitpro guard install", None: "not in this build"}[g]
-    for agent in NO_HOOK:
-        print(f"  {agent:<8} no pre-tool hook; covered by the git guard ({guard}) and MCP")
-    print(f"  bypass:  {SKIP_ENV}=1 in the shell that starts the agent; or [agents] hook = \"warn\"|\"off\"")
-    if any(a["user"] or a["project"] for a in data["agents"].values()):
-        view.step("gitpro uninstall leaves agent hooks in place; gitpro agent uninstall removes them")
-    return 0
-
-
 # ---------------------------------------------------------------- cli
 
 def register(sub, common, confirm) -> None:
@@ -1929,11 +1896,9 @@ def register(sub, common, confirm) -> None:
     p = sub.add_parser("agent-check", parents=[common], epilog=BYPASS_HELP,
                        help="agent hook: read a tool call on stdin, deny it when the repo's identity is wrong")
     add_arguments(p)
-    a = sub.add_parser("agent", parents=[common], epilog=BYPASS_HELP,
-                       help="install the Claude Code hook; show agent hook status")
-    a.set_defaults(func=status, command="agent status", json=False)
+    a = sub.add_parser("agent", parents=[common], epilog=BYPASS_HELP, help="remove an agent's pre-tool hook")
     asub = a.add_subparsers(dest="agent_command", metavar="ACTION")
-    for name, func, what in (("install", install, "add"), ("uninstall", uninstall, "remove")):
+    for name, func, what in (("uninstall", uninstall, "remove"),):
         sp = asub.add_parser(name, parents=[common, confirm], help=f"{what} the agent's pre-tool hook")
         sp.add_argument("--agent", default="claude", metavar="{" + ",".join(INSTALL_CHOICES) + "}",
                         help="default: claude")
@@ -1942,7 +1907,4 @@ def register(sub, common, confirm) -> None:
         sp.add_argument("--experimental", action="store_true", help="allow the unverified cursor/gemini adapters")
         sp.add_argument("--json", action="store_true", help="machine-readable output (needs -y)")
         sp.set_defaults(func=func, command=f"agent {name}")
-    sp = asub.add_parser("status", parents=[common], help="which agents have the hook")
-    sp.add_argument("--json", action="store_true", help="machine-readable output")
-    sp.set_defaults(func=status, command="agent status")
-    capability("agent-check", "agent.install", "agent.status")
+    capability("agent-check")

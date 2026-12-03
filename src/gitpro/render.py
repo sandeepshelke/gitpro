@@ -248,7 +248,8 @@ NOT_FORWARDED = ("push-to-checkout", "reference-transaction", "post-index-change
 STDIN_HOOKS = ("pre-push", "pre-receive", "proc-receive", "post-receive", "post-rewrite")
 LFS_HOOKS = ("pre-push", "post-checkout", "post-commit", "post-merge")   # what `git lfs install` writes
 MAX_HOOK_DEPTH = 8   # nested hook runs before a script assumes a loop and stops forwarding
-GUARD_INCLUDE_COMMENT = "# guard hooks: gitpro guard install, or [guard] hooks = true"
+GUARD_INCLUDE_COMMENT = "# guard hooks: gitpro setup, with [guard] hooks = true"
+OLD_GUARD_INCLUDE_COMMENTS = ("# guard hooks: gitpro guard install, or [guard] hooks = true",)   # before 0.5.0
 
 _HOOK_HEAD = """\
 #!/bin/sh
@@ -423,19 +424,21 @@ def hooks_gitconfig(hooks_dir: Path) -> str:
     return f"{HEADER}\n[core]\n{INDENT}hooksPath = {gval(str(hooks_dir))}\n"
 
 
-def _guard_section(include: str) -> list[str]:
-    return [GUARD_INCLUDE_COMMENT, "[include]", f"{INDENT}path = {gval(include)}"]
+def _guard_section(include: str, comment: str = GUARD_INCLUDE_COMMENT) -> list[str]:
+    return [comment, "[include]", f"{INDENT}path = {gval(include)}"]
 
 
 def without_guard_include(text: str, include: str, paths: list[str]) -> str:
-    """The managed gitconfig without the guard include section and without `paths` in its manifest."""
+    """The managed gitconfig without the guard include section (as written now or by an older gitpro) and
+    without `paths` in its manifest."""
     lines = text.splitlines()
-    sec = _guard_section(include)
-    for n in range(len(lines) - len(sec), -1, -1):
-        if lines[n:n + len(sec)] == sec:
-            del lines[n:n + len(sec)]
-            if n and n <= len(lines) and not lines[n - 1].strip():
-                del lines[n - 1]
+    for comment in (GUARD_INCLUDE_COMMENT, *OLD_GUARD_INCLUDE_COMMENTS):
+        sec = _guard_section(include, comment)
+        for n in range(len(lines) - len(sec), -1, -1):
+            if lines[n:n + len(sec)] == sec:
+                del lines[n:n + len(sec)]
+                if n and n <= len(lines) and not lines[n - 1].strip():
+                    del lines[n - 1]
     drop = {MANIFEST + p for p in paths}
     lines = [ln for ln in lines if ln not in drop]
     return "\n".join(lines) + "\n" if lines else ""

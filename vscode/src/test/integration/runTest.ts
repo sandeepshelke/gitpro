@@ -1,4 +1,5 @@
-// Starts a real VS Code with the extension on throwaway repos and a throwaway HOME. Needs a display (CI: xvfb-run).
+// Starts a real VS Code with the extension on throwaway repos and a throwaway HOME. Needs a display: run it under
+// xvfb-run (CI does), or its window opens on your desktop.
 // Every *.integration.js next to this file runs, in name order (index.ts); env GI_* tells them where things are.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -6,9 +7,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { runTests } from "@vscode/test-electron";
 
+// [guard] hooks = false: setup (0.5.0 took apply away) would otherwise add the global guard, which the tests'
+// own commits under git -c identities are not meant to meet.
 const CONFIG = `[default]
 name = "Default Me"
 email = "me@default.test"
+
+[guard]
+hooks = false
 
 [[identity]]
 id = "work-github"
@@ -58,6 +64,19 @@ async function main(): Promise<void> {
   for (const k of ["GITPRO_CONFIG", "XDG_CONFIG_HOME", "XDG_STATE_HOME"]) {
     delete process.env[k];
   }
+  // Nor the desktop: with WAYLAND_DISPLAY (or a wayland session type) VS Code draws on the real screen, not on
+  // xvfb-run's DISPLAY, grouped under the user's own VS Code (CHROME_DESKTOP). VS Code also reads the login
+  // shell's environment: ZDOTDIR (or ENV, BASH_ENV) would run the user's real rc files under the throwaway
+  // HOME, and an `eval $(ssh-agent)` there leaves an agent behind in it. So a plain sh with no rc file.
+  for (const k of ["WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "CHROME_DESKTOP", "ZDOTDIR", "ENV", "BASH_ENV"]) {
+    delete process.env[k];
+  }
+  for (const k of Object.keys(process.env)) {
+    if (k.startsWith("VSCODE_")) {
+      delete process.env[k];
+    }
+  }
+  process.env.SHELL = "/bin/sh";
   process.env.GIT_CONFIG_NOSYSTEM = "1";
   let tmp: string | undefined;
   try {
@@ -93,7 +112,7 @@ async function main(): Promise<void> {
     git(["-C", scanned, "remote", "add", "origin", "git@github.com:x/y.git"]);
     git(["-C", scanned, "config", "user.email", "old@x.test"]);
 
-    execFileSync(gitpro, ["apply", "--yes"], { env, stdio: ["ignore", "ignore", "inherit"] });
+    execFileSync(gitpro, ["setup", "-y", "--agent", "none", "--no-passphrase"], { env, stdio: ["ignore", "ignore", "inherit"] });
 
     // Wrappers: an "old" gitpro whose --version --json lists no capabilities; a git that logs its argv.
     const bin = path.join(tmp, "bin");
@@ -111,7 +130,8 @@ exec ${sq(gitpro)} "$@"
     await runTests({
       extensionDevelopmentPath: path.resolve(__dirname, "../../.."),
       extensionTestsPath: path.resolve(__dirname, "index"),
-      launchArgs: [workspace, "--disable-extensions", "--disable-workspace-trust"],
+      // --ozone-platform=x11: X only, so DISPLAY (xvfb-run's) decides where the window goes.
+      launchArgs: [workspace, "--disable-extensions", "--disable-workspace-trust", "--ozone-platform=x11"],
       // Merged over the (cleaned) process.env for the whole VS Code process; profile dirs come from runTests' args.
       extensionTestsEnv: {
         HOME: home,

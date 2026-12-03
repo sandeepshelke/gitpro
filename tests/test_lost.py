@@ -1,11 +1,10 @@
-"""lost: unpushed branches, gone upstreams, stashes, dirty trees, repos without a remote, duplicates,
+"""scan --lost (lost before 0.5.0): unpushed branches, gone upstreams, stashes, dirty trees, repos without a remote, duplicates,
 stale and empty repos (spec 03 §10). Read-only: nothing here may change a repo."""
 from __future__ import annotations
 
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -48,14 +47,15 @@ def pushed(tmp_path: Path, bare_remote, name: str = "app") -> Path:
 
 def lost_run(capsys, *argv: str):
     capsys.readouterr()
-    rc = run("lost", *argv)
+    rc = run("scan", "--lost", *argv)
     cap = capsys.readouterr()
     return rc, cap.out, cap.err
 
 
 def lost_json(capsys, *argv: str):
+    """scan --lost --json: its lost member, with ok as the exit code gives it."""
     rc, out, err = lost_run(capsys, *argv, "--json")
-    return rc, json.loads(out), err
+    return rc, dict(json.loads(out)["lost"], ok=rc == 0), err
 
 
 @pytest.fixture
@@ -73,7 +73,7 @@ def test_unpushed_no_upstream(tmp_path, w, bare_remote, capsys):  # 1
     commit(repo, "a", author=ME)
     commit(repo, "b", author=ME)
     rc, d, _ = lost_json(capsys, str(w))
-    assert rc == 1 and d["ok"] is False and d["command"] == "lost"
+    assert rc == 1 and d["ok"] is False
     assert d["unpushed"] == [{"repo": str(repo), "branch": "feature", "commits": 2, "upstream": None, "ahead": None,
                               "detached": False, "fix": f"git -C {repo} push -u origin feature"}]
     rc, out, _ = lost_run(capsys, str(w))
@@ -81,7 +81,7 @@ def test_unpushed_no_upstream(tmp_path, w, bare_remote, capsys):  # 1
     assert "unpushed (1 branch in 1 repo)" in out
     assert "feature" in out and "2 commits, no upstream" in out
     assert f"→ git -C {repo} push -u origin feature" in out
-    assert "as of last fetch" in out.splitlines()[0]
+    assert "as of last fetch" in out
 
     sh(repo, "remote", "add", "other", str(bare_remote("other.git")))
     _, d, _ = lost_json(capsys, str(w))
@@ -262,23 +262,19 @@ ssh_alias = "gh-work"
 
 # ---------------------------------------------------------------- 8-10: stale, empty, detached
 
-def test_stale(tmp_path, w, capsys):  # 8
+def test_stale(tmp_path, w, home, capsys):  # 8
     repo = repo_with_remote(w, "old", None)
     commit(repo, "ancient", author=ME, date="2020-01-01T00:00:00+0000")
-    rc, d, _ = lost_json(capsys, str(w), "--only", "stale")
-    assert rc == 0  # stale alone is not "lost"
+    _, d, _ = lost_json(capsys, str(w))
     [s] = d["stale"]
     assert s["repo"] == str(repo) and s["days"] > 365 and s["last_commit"] == "2020-01-01T00:00:00+00:00"
-    assert d["no_remote"] == []
-    _, out, _ = lost_run(capsys, str(w), "--only", "stale")
-    assert "stale (1 repo" in out
+    assert len(d["no_remote"]) == 1
     _, out, _ = lost_run(capsys, str(w))
     assert "stale (" not in out and "stale repos: 1 (-v lists them)" in out
-    _, d, _ = lost_json(capsys, str(w))
-    assert len(d["stale"]) == 1 and len(d["no_remote"]) == 1
     _, out, _ = lost_run(capsys, str(w), "-v")
     assert "stale (1 repo" in out
-    _, d, _ = lost_json(capsys, str(w), "--stale-days", "100000")
+    write_config(home, '[default]\nname = "Me"\nemail = "me@x.test"\n\n[scan]\nstale_days = 100000\n')  # was --stale-days
+    _, d, _ = lost_json(capsys, str(w))
     assert d["stale"] == []
 
 
@@ -310,7 +306,7 @@ def test_detached(tmp_path, w, bare_remote, capsys):  # 10
     assert "(detached HEAD)" in out
 
 
-# ---------------------------------------------------------------- 11-12: worktrees, --only
+# ---------------------------------------------------------------- 11: worktrees
 
 def test_worktree_listed_once(tmp_path, w, bare_remote, capsys):  # 11
     repo = pushed(tmp_path, bare_remote)
@@ -327,217 +323,7 @@ def test_worktree_listed_once(tmp_path, w, bare_remote, capsys):  # 11
     assert d["dirty"] == [{"repo": str(wt), "modified": 0, "untracked": 1}]
 
 
-def test_only_filters(tmp_path, w, bare_remote, capsys):  # 12
-    repo = pushed(tmp_path, bare_remote)
-    add_file(repo, "f.txt")
-    sh(repo, "push", "-q")
-    (repo / "f.txt").write_text("changed\n")
-    sh(repo, "stash", "-q")
-    sh(repo, "checkout", "-q", "-b", "feature")
-    commit(repo, "a", author=ME)
-    (repo / "loose").touch()
-    mk(tmp_path, "solo", None)
-    rc, d, _ = lost_json(capsys, str(w), "--only", "unpushed,stash")
-    assert rc == 1
-    assert len(d["unpushed"]) == 1 and len(d["stashes"]) == 1
-    for key in ("merged_gone", "dirty", "no_remote", "remote_gone", "duplicates", "stale", "empty"):
-        assert key in d and d[key] == [], key
-    rc, out, err = lost_run(capsys, str(w), "--only", "foo")
-    assert rc == 2
-    assert ("✗ unknown kind 'foo' (unpushed, merged_gone, stash, dirty, no_remote, remote_gone, duplicate, "
-            "stale, empty)") in err
-    rc, d, _ = lost_json(capsys, str(w), "--only", "foo")
-    assert rc == 2 and d["ok"] is False and "unknown kind" in d["error"]
-
-
-# ---------------------------------------------------------------- 13-15: --online
-
-TOKEN = "tok-SECRET-lost"
-
-GH = f"""
-import json
-if argv[:2] == ["auth", "token"]:
-    print("{TOKEN}"); sys.exit(0)
-if argv[:2] == ["repo", "view"]:
-    name = argv[2]
-    if name == "corp-org/tool":
-        print(json.dumps({{"nameWithOwner": "corp-org/tool-cli"}})); sys.exit(0)
-    if name == "corp-org/oldlib":
-        print("GraphQL: Could not resolve to a Repository with the name 'corp-org/oldlib'.", file=sys.stderr)
-        sys.exit(1)
-    if name.startswith("broken/"):
-        print("HTTP 502: bad gateway (https://x-access-token:ghp_abcDEF123456@api.github.com/graphql) "
-              "glpat-zzzYYY111 github_pat_11AAbb", file=sys.stderr)
-        sys.exit(1)
-    print(json.dumps({{"nameWithOwner": name}})); sys.exit(0)
-sys.exit(3)
-"""
-
-
-def test_online_remote_gone(tmp_path, w, cfg, fake_bin, capsys):  # 13
-    cfg(apply=False)
-    fake_bin.add("gh", GH)
-    oldlib = mk(tmp_path, "oldlib", "git@github.com:corp-org/oldlib.git", commits=0)
-    tool = mk(tmp_path, "tool", "git@github.com:corp-org/tool.git", commits=0)
-    mk(tmp_path, "fine", "git@github.com:corp-org/fine.git", commits=0)
-    mine = mk(tmp_path, "mine", "git@github.com:me/mine.git", commits=0)  # identity personal: no gh_account
-    rc, out, err = lost_run(capsys, str(w), "--online")
-    assert out.splitlines()[0].startswith("online: asking github.com via gh (account me-work) whether 3 repos exist")
-    assert "sends owner/repo names only" in out.splitlines()[0]
-    assert rc == 1
-    assert "remote gone (2 repos)" in out and "missing via gh" in out and "renamed to corp-org/tool-cli" in out
-    assert f"→ git -C {tool} remote set-url origin git@github.com:corp-org/tool-cli.git" in out
-    # me/mine is never asked as me-work: another identity's login is not borrowed (m6)
-    assert "⚠ remote check failed for github.com: identity personal has no gh_account; 1 repo unknown" in err
-    calls = fake_bin.calls("gh")
-    assert ["repo", "view", "corp-org/tool", "--json", "nameWithOwner"] in calls
-    assert not any("me/mine" in c for c in calls)
-    entries = fake_bin.entries("gh")
-    assert all(e["GH_TOKEN"] == "unset" for e in entries if e["argv"][:2] == ["auth", "token"])
-    assert all(e["GH_TOKEN"] == "set" for e in entries if e["argv"][:2] == ["repo", "view"])
-
-    rc, d, err2 = lost_json(capsys, str(w), "--online")
-    assert rc == 1 and d["online"] is True
-    assert d["remote_gone"] == [
-        {"repo": str(mine), "remote": "origin", "url": "git@github.com:me/mine.git", "status": "unknown",
-         "renamed_to": None, "detail": "identity personal has no gh_account", "fix": None, "via": None},
-        {"repo": str(oldlib), "remote": "origin", "url": "git@github.com:corp-org/oldlib.git", "status": "missing",
-         "renamed_to": None, "detail": None, "fix": None, "via": "gh"},
-        {"repo": str(tool), "remote": "origin", "url": "git@github.com:corp-org/tool.git", "status": "renamed",
-         "renamed_to": "corp-org/tool-cli", "detail": None,
-         "fix": f"git -C {tool} remote set-url origin git@github.com:corp-org/tool-cli.git", "via": "gh"}]
-    assert err2.startswith("online: ")  # the network notice still shows; stdout stays one JSON object
-    for text in (out, err, err2, json.dumps(d), " ".join(" ".join(c) for c in calls)):
-        assert TOKEN not in text
-
-
-def test_online_default_account(tmp_path, w, cfg, fake_bin, capsys):
-    from conftest import DEFAULT_CONFIG
-    cfg(DEFAULT_CONFIG.replace('email = "me@default.test"\n', 'email = "me@default.test"\ngh_account = "me-dflt"\n',
-                               1), apply=False)
-    fake_bin.add("gh", GH)
-    mk(tmp_path, "mine", "git@github.com:me/mine.git", commits=0)     # personal: [default] lends its login
-    mk(tmp_path, "tool", "git@github.com:corp-org/tool.git", commits=0)
-    rc, out, err = lost_run(capsys, str(w), "--online")
-    first = out.splitlines()[0]
-    assert "account me-work, me-dflt" in first or "account me-dflt, me-work" in first
-    logins = {e["argv"][3] for e in fake_bin.entries("gh") if e["argv"][:2] == ["auth", "token"]}
-    assert logins == {"me-work", "me-dflt"}
-    assert "remote check" not in err
-
-
-def test_online_without_gh_or_glab(tmp_path, w, cfg, fake_bin, monkeypatch, capsys):  # 14
-    cfg(apply=False)
-    os.symlink(shutil.which("git"), fake_bin.path / "git")
-    monkeypatch.setenv("PATH", str(fake_bin.path))
-    mk(tmp_path, "tool", "git@github.com:me/tool.git", commits=0)
-    rc, out, err = lost_run(capsys, str(w), "--online")
-    assert rc == 2 and "needs gh or glab" in err and out == ""
-    assert "✗ lost --online needs gh or glab on PATH (remote check); install one or run without --online" in err
-    rc, d, _ = lost_json(capsys, str(w), "--online")
-    assert rc == 2 and d["ok"] is False and "needs gh or glab" in d["error"]
-
-
-def test_online_no_login(tmp_path, w, cfg, fake_bin, capsys):  # 15
-    cfg(apply=False)
-    fake_bin.add("gh", 'print("no account", file=sys.stderr); sys.exit(1)')
-    repo = mk(tmp_path, "tool", "git@github.com:corp-org/tool.git", commits=0)
-    mk(tmp_path, "lib", "git@github.com:corp-org/lib.git", commits=0)
-    rc, d, _ = lost_json(capsys, str(w), "--online")
-    assert rc == 0  # empty repos; the unknown remotes are a warning, not lost work
-    assert [g["status"] for g in d["remote_gone"]] == ["unknown", "unknown"]
-    assert d["remote_gone"][1]["repo"] == str(repo)
-    want = ("remote check failed for github.com: gh has no login for me-work on github.com; "
-            "run: gh auth login -h github.com; 2 repos unknown")
-    assert d["warnings"] == [want]
-    # gh is asked for the token once, not once per repo
-    assert len([e for e in fake_bin.entries("gh") if e["argv"][:2] == ["auth", "token"]]) == 1
-    rc, out, err = lost_run(capsys, str(w), "--online")
-    assert f"⚠ {want}" in err
-    assert "? unknown" not in out
-    assert "nothing lost found under" in out and "(1 check failed)" in out and "✓" not in out
-    _, out, _ = lost_run(capsys, str(w), "--online", "-v")
-    assert "? unknown" in out
-
-
-def test_online_host_without_account(tmp_path, w, cfg, fake_bin, capsys):
-    cfg(_ALIAS_CONFIG, apply=False)  # no gh_account anywhere
-    fake_bin.add("gh", GH)
-    mk(tmp_path, "tool", "git@github.com:me/tool.git", commits=0)
-    rc, d, err = lost_json(capsys, str(w), "--online")
-    assert [g["status"] for g in d["remote_gone"]] == ["unknown"]
-    assert d["warnings"] == ["remote check failed for github.com: no gh_account in config for github.com; "
-                             "1 repo unknown"]
-    assert fake_bin.calls("gh") == []
-
-
-def test_online_failures_summarised_and_redacted(tmp_path, w, cfg, fake_bin, capsys):  # M2
-    from conftest import DEFAULT_CONFIG
-    text = DEFAULT_CONFIG.replace('owners = ["corp-org"]', 'owners = ["corp-org", "broken"]')
-    cfg(text.replace('email = "me@default.test"\n', 'email = "me@default.test"\ngh_account = "me-dflt"\n', 1),
-        apply=False)
-    fake_bin.add("gh", GH)
-    for n in ("a", "b", "c"):
-        mk(tmp_path, n, f"git@github.com:broken/{n}.git", commits=0)
-    bb = mk(tmp_path, "bb", "git@bitbucket.org:team/bb.git", commits=0)
-    tok = mk(tmp_path, "tok", "https://me:hunter2-pw@github.com/corp-org/tool.git", commits=0)
-    rc, d, err = lost_json(capsys, str(w), "--online")
-    assert d["warnings"] == [
-        "remote check not supported for bitbucket.org; 1 repo unknown",
-        "remote check failed for github.com: HTTP 502: bad gateway (https://[REDACTED]@api.github.com/graphql) "
-        "[REDACTED] [REDACTED]; 3 repos unknown"]
-    by_repo = {g["repo"]: g for g in d["remote_gone"]}
-    assert by_repo[str(bb)]["detail"] == "remote check not supported for bitbucket.org"
-    assert by_repo[str(tok)]["status"] == "renamed"
-    assert by_repo[str(tok)]["url"] == "https://[REDACTED]@github.com/corp-org/tool.git"
-    assert by_repo[str(tok)]["fix"] is None     # a fix would have to print the password
-    rc, out, err = lost_run(capsys, str(w), "--online", "-v")
-    for text in (out, err, json.dumps(d)):
-        for secret in ("ghp_", "glpat-", "github_pat_", "hunter2", "x-access-token"):
-            assert secret not in text, secret
-    assert "no gh login" not in err
-
-
-def test_online_from_config_and_only_remote_gone_offline(tmp_path, w, cfg, fake_bin, capsys):
-    from conftest import DEFAULT_CONFIG
-    fake_bin.add("gh", GH)
-    mk(tmp_path, "tool", "git@github.com:corp-org/tool.git", commits=0)
-    cfg(apply=False)
-    rc, out, err = lost_run(capsys, str(w), "--only", "remote_gone")
-    assert rc == 2 and "needs the network" in err and fake_bin.calls("gh") == []
-    cfg(DEFAULT_CONFIG + "\n[forge]\nonline = true\n", apply=False)
-    rc, out, _ = lost_run(capsys, str(w))
-    assert out.startswith("online: ") and "renamed to corp-org/tool-cli" in out
-    n = len(fake_bin.calls("gh"))
-    rc, out, err = lost_run(capsys, str(w), "--offline")     # --offline wins over config
-    assert rc == 0 and not out.startswith("online:") and len(fake_bin.calls("gh")) == n
-    assert "remote gone: run with --online" in out
-    rc, d, _ = lost_json(capsys, str(w), "--offline")
-    assert d["online"] is False and d["remote_gone"] == []
-    rc, out, err = lost_run(capsys, str(w), "--offline", "--only", "remote_gone")
-    assert rc == 2 and "needs the network" in err
-    with pytest.raises(SystemExit) as e:
-        lost_run(capsys, str(w), "--online", "--offline")
-    assert e.value.code == 2 and "not allowed with argument" in capsys.readouterr().err
-
-
-def test_online_from_config_without_gh_falls_back(tmp_path, w, cfg, fake_bin, monkeypatch, capsys):  # M3
-    from conftest import DEFAULT_CONFIG
-    cfg(DEFAULT_CONFIG + "\n[forge]\nonline = true\n", apply=False)
-    os.symlink(shutil.which("git"), fake_bin.path / "git")
-    monkeypatch.setenv("PATH", str(fake_bin.path))
-    mk(tmp_path, "solo", None)
-    rc, out, err = lost_run(capsys, str(w))
-    assert rc == 1 and "no remote (1 repo)" in out and not out.startswith("online:")
-    assert ("⚠ [forge] online = true, but neither gh nor glab is on PATH; checking offline (remote gone skipped)"
-            in err)
-    rc, d, _ = lost_json(capsys, str(w))
-    assert rc == 1 and d["online"] is False and d["warnings"][0].startswith("[forge] online = true")
-    rc, out, err = lost_run(capsys, str(w), "--online")      # explicit: still exit 2
-    assert rc == 2 and "needs gh or glab" in err
-    rc, out, err = lost_run(capsys, str(w), "--only", "remote_gone")
-    assert rc == 2 and "needs gh or glab" in err
-
+# ---------------------------------------------------------------- offline only (--only and --online went in 0.5.0)
 
 def test_vscode_never_goes_online():  # spec 03 §5
     src = (Path(__file__).resolve().parents[1] / "vscode/src/capabilities.ts").read_text()
@@ -545,40 +331,39 @@ def test_vscode_never_goes_online():  # spec 03 §5
     assert '["scan", "--lost", "--json"]' in src and "--online" not in src
 
 
-def test_offline_hint(tmp_path, w, capsys):
+def test_always_offline(tmp_path, w, capsys):
     mk(tmp_path, "solo", None)
-    _, out, _ = lost_run(capsys, str(w))
-    assert "remote gone: run with --online to check remotes via gh/glab" in out
     _, d, _ = lost_json(capsys, str(w))
     assert d["online"] is False and d["remote_gone"] == []
 
 
+def test_no_hint_for_the_removed_online_flag(tmp_path, w, capsys):
+    mk(tmp_path, "solo", None)
+    _, out, _ = lost_run(capsys, str(w))
+    assert "--online" not in out
+
+
+def test_lost_is_an_alias_and_its_filters_are_gone(tmp_path, w, capsys):
+    repo = mk(tmp_path, "solo", None)
+    capsys.readouterr()
+    assert run("lost", "--offline", "--json", str(w)) == 1          # scan --lost; --offline is dropped
+    assert json.loads(capsys.readouterr().out)["lost"]["no_remote"] == [{"repo": str(repo), "commits": 1}]
+    for flag in ("--only", "--online", "--stale-days"):
+        assert run("lost", flag, "x", str(w)) == 2
+        assert f"gitpro lost {flag} was removed in 0.5.0; use: gitpro scan --lost" in capsys.readouterr().err
+
+
 # ---------------------------------------------------------------- 16-18: roots, unreadable, order
 
-def test_roots_from_config(tmp_path, w, home, monkeypatch, capsys):  # 16
+def test_roots_from_config(tmp_path, w, home, capsys):  # 16
     repo = mk(tmp_path, "solo", None)
     write_config(home, f'[default]\nname = "Me"\nemail = "me@x.test"\n\n[scan]\nroots = ["{w}"]\n')
     _, d, _ = lost_json(capsys)
     assert d["roots"] == [str(w)] and d["roots_source"] == "config"
     assert d["no_remote"] == [{"repo": str(repo), "commits": 1}]
 
-    monkeypatch.delattr("gitpro.scan.effective_roots", raising=False)
-    _, d, _ = lost_json(capsys)
-    assert d["roots"] == [str(w)] and d["roots_source"] == "config" and d["repos"] == 1
 
-    calls = []
-
-    def stub(dirs, scan_cfg):
-        calls.append((dirs, scan_cfg))
-        return [w], [], "args"
-    monkeypatch.setattr("gitpro.scan.effective_roots", stub, raising=False)
-    _, d, _ = lost_json(capsys)
-    assert len(calls) == 1 and calls[0][0] == [] and calls[0][1].roots == (str(w),)
-    assert d["roots_source"] == "args" and d["repos"] == 1
-
-
-def test_roots_default_and_bad_config(tmp_path, home, monkeypatch, capsys):
-    monkeypatch.delattr("gitpro.scan.effective_roots", raising=False)
+def test_roots_default_and_bad_config(tmp_path, home, capsys):
     repo = repo_with_remote(home / "src", "solo", None, commits=1)
     _, d, _ = lost_json(capsys)
     assert d["roots"] == [str(home)] and d["roots_source"] == "default"
@@ -586,7 +371,7 @@ def test_roots_default_and_bad_config(tmp_path, home, monkeypatch, capsys):
     write_config(home, "[scan]\nroots = 3\n")
     rc, d, err = lost_json(capsys)
     assert rc == 1 and d["roots"] == [str(home)]
-    assert any("scanning ~" in x for x in d["warnings"])
+    assert "[scan]: roots must be a list; scanning ~" in err
 
 
 def test_repo_flag_skips_discovery(tmp_path, w, capsys):
@@ -680,12 +465,12 @@ def test_capabilities(capsys, home):
     capsys.readouterr()
     run("--version", "--json")
     caps = json.loads(capsys.readouterr().out)["capabilities"]
-    assert "lost" in caps and "lost.online" in caps
+    assert "scan.lost" in caps and "lost" not in caps and "lost.online" not in caps
 
 
 def test_collect_api(tmp_path, w):
     repo = mk(tmp_path, "solo", None)
-    rep = lost.collect([w], (), None, online=False, kinds=set(lost.OFFLINE_KINDS), stale_days=180)
+    rep = lost.collect([w], (), None, kinds=set(lost.OFFLINE_KINDS), stale_days=180)
     assert rep["no_remote"] == [{"repo": str(repo), "commits": 1}]
     text = lost.render(rep, verbose=False)
     assert "no remote (1 repo)" in text
@@ -809,13 +594,10 @@ def test_run_kills_the_process_group(tmp_path):  # m3
 
 def test_missing_paths_and_bare_repo(tmp_path, w, bare_remote, capsys):  # m4
     rc, out, err = lost_run(capsys, str(tmp_path / "nope"))
-    assert rc == 2 and f"✗ {tmp_path / 'nope'}: no such directory" in err and out == ""
-    rc, d, _ = lost_json(capsys, "--repo", str(tmp_path / "nope"))
-    assert rc == 2 and "no such directory" in d["error"]
+    assert rc == 2 and f"no scan root exists (looked at: {tmp_path / 'nope'})" in err and out == ""
     bare = bare_remote("lonely.git")
     rc, out, err = lost_run(capsys, "--repo", str(bare))
     assert rc == 0 and f"⚠ {bare}: bare repository with no worktrees; nothing to check" in err
-    assert "✓ nothing lost" in out
     # a bare repo with a linked worktree: --repo checks the worktree
     seed = repo_with_remote(tmp_path / "seed", "s", str(bare), commits=1)
     sh(seed, "push", "-q", "origin", "HEAD:main")
@@ -824,6 +606,12 @@ def test_missing_paths_and_bare_repo(tmp_path, w, bare_remote, capsys):  # m4
     (wt / "loose").touch()
     rc, d, _ = lost_json(capsys, "--repo", str(bare))
     assert d["dirty"] == [{"repo": str(wt), "modified": 0, "untracked": 1}] and d["warnings"] == []
+
+
+def test_bare_repo_without_worktrees_is_not_a_failed_check(tmp_path, w, bare_remote, capsys):
+    bare = bare_remote("lonely.git")
+    _, out, _ = lost_run(capsys, "--repo", str(bare))
+    assert "✓ nothing lost" in out
 
 
 def test_failed_checks_are_not_a_clean_bill(tmp_path, w, bare_remote, monkeypatch, capsys):  # m5
@@ -836,7 +624,7 @@ def test_failed_checks_are_not_a_clean_bill(tmp_path, w, bare_remote, monkeypatc
         return real(cmd, env, timeout)
     monkeypatch.setattr(lost, "_run", broken)
     rc, out, err = lost_run(capsys, str(w))
-    assert "✓" not in out and "nothing lost found under" in out and "(1 check failed)" in out
+    assert "✓ nothing lost" not in out and "nothing lost found under" in out and "(1 check failed)" in out
 
 
 def test_duplicates_detail_capped(monkeypatch):  # m10

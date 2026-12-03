@@ -113,10 +113,10 @@ def smoke(verbose: bool) -> int:
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "GITPRO_")) and
                k not in ("XDG_CONFIG_HOME", "XDG_STATE_HOME", "FORCE_COLOR")}
         env.update(HOME=str(home), GIT_CONFIG_NOSYSTEM="1", NO_COLOR="1")
-        applied = subprocess.run([sys.executable, "-m", "gitpro", "apply", "-y"], env=env,
+        applied = subprocess.run([sys.executable, "-m", "gitpro", "setup", "-y", "--agent", "none"], env=env,
                                  capture_output=True, text=True, timeout=60)
         if applied.returncode:
-            raise SystemExit(f"gitpro apply failed ({applied.returncode}):\n{applied.stdout}{applied.stderr}")
+            raise SystemExit(f"gitpro setup failed ({applied.returncode}):\n{applied.stdout}{applied.stderr}")
         os.environ.clear()
         os.environ.update(env)
         from gitpro import config, resolve

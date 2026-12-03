@@ -898,7 +898,7 @@ function, so generated hook scripts are managed files like any other.
 
 ## 6. Python 3.9 rules (all packages)
 
-`pyproject` says `>=3.9`. Every new module starts with `from __future__
+`pyproject` said `>=3.9` until 0.5.0, now `>=3.11`. Every new module starts with `from __future__
 import annotations`. Not allowed: `match` statements, `zip(strict=)`,
 `dataclass(slots=…, kw_only=…)`, `datetime.UTC`, `X | Y` in runtime
 expressions (`isinstance(x, A | B)`), `str.removeprefix` is fine (3.9),

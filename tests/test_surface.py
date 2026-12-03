@@ -1,5 +1,5 @@
-"""The 0.4 command surface (spec 22): setup learning identities from the repos, setup -n, the new
-forms of why, scan, pin and audit, and how deprecated commands behave."""
+"""The command surface (spec 22): setup learning identities from the repos, setup -n, the new forms of
+why, scan, pin and audit, and what the commands removed in 0.5.0 do instead (§10.4)."""
 import json
 import subprocess
 import sys
@@ -9,7 +9,7 @@ import pytest
 from rich.prompt import Confirm, Prompt
 
 from conftest import commit, git, repo_with_remote, run, write_config, DEFAULT_CONFIG
-from gitpro import cli, completion, config, deprecation, learn, pin, scan, setup
+from gitpro import cli, completion, config, learn, pin, scan
 
 WORK = "git@github.com:corp-org/app.git"
 JANE = ("Jane Doe", "jane@corp.test")
@@ -180,8 +180,7 @@ def test_why_json_has_settings_and_the_commit_judgement(cfg, tmp_path, capsys):
     capsys.readouterr()
     assert run("why", "--json", str(repo)) == 0
     data = out_json(capsys)
-    assert run("which", "--json", str(repo)) == 0
-    assert data["settings"] == out_json(capsys)["settings"]
+    assert set(data["settings"]) >= {"user.email", "user.name"}
     assert data["commit"]["problems"] == [] and data["commit"]["would_block"] is False
     assert run("why", "--json", "--committer", "me@personal.test", str(repo)) == 0
     commit_ = out_json(capsys)["commit"]
@@ -197,15 +196,15 @@ def test_why_json_without_config_still_shows_the_settings(home, tmp_path, capsys
 
 # ---------------------------------------------------------------- scan --lost (§7)
 
-def test_scan_lost_matches_lost(cfg, tmp_path, capsys):
+def test_lost_is_scan_lost(cfg, tmp_path, capsys):
     cfg()
     solo = repo_with_remote(tmp_path / "w", "solo", None, commits=1, author=JANE)
     capsys.readouterr()
-    assert run("scan", "--lost", "--json", str(tmp_path / "w")) == 1      # as lost: 1 when it finds some
+    assert run("scan", "--lost", "--json", str(tmp_path / "w")) == 1      # 1 when it finds some
     got = out_json(capsys)["lost"]
-    assert run("lost", "--json", "--offline", str(tmp_path / "w")) == 1
-    want = out_json(capsys)
-    assert [e["repo"] for e in got["no_remote"]] == [str(solo.resolve())] == [e["repo"] for e in want["no_remote"]]
+    assert run("lost", "--json", "--offline", str(tmp_path / "w")) == 1   # the alias; --offline is dropped
+    assert out_json(capsys)["lost"] == got
+    assert [e["repo"] for e in got["no_remote"]] == [str(solo.resolve())]
     assert "ok" not in got and "command" not in got
     assert run("scan", "--lost", str(tmp_path / "w")) == 1
     assert "solo" in capsys.readouterr().out
@@ -233,65 +232,113 @@ def test_pin_remove_is_unpin(cfg, tmp_path, capsys):
 def test_audit_fix_is_rewrite():
     p, _ = cli.build_parser()
     assert p.parse_args(["audit", "--fix"]).rewrite is True
-    old = p.parse_args(["audit", "--rewrite"])
-    assert old.rewrite is False and old.rewrite_flag is True
+    assert cli.alias(["audit", "--rewrite", "-y"]) == ["audit", "--fix", "-y"]
 
 
-# ---------------------------------------------------------------- help and deprecation (§4, §10)
+# ---------------------------------------------------------------- help and the removed commands (§4, §10.4)
+
+GONE = ("init", "discover", "plan", "apply", "which", "lost", "unpin", "doctor", "devcontainer", "agent-check",
+        "preflight", "run", "operation-status", "operation-reconcile", "change")
+
 
 def test_help_lists_the_commands_in_order():
     p, subs = cli.build_parser()
     assert cli.shown_commands(cli._children(p)) == list(cli.MAIN) + list(cli.MORE)
     text = p.format_help()
-    for name in ("plan", "apply", "which", "lost", "unpin", "doctor", "agent-check", "preflight"):
+    for name in GONE:
         assert f"\n    {name} " not in text and f"\n    {name}\n" not in text
     assert "--suggest" not in subs["scan"].format_help() and "--generate" not in subs["keys"].format_help()
+    assert "--write" not in subs["setup"].format_help()
     tree = completion.tree(p)
-    assert "plan" not in tree.subs and "which" not in tree.subs and "check" not in tree.subs["guard"].subs
+    for name in GONE:
+        if name != "agent-check":
+            assert name not in tree.subs, name
+    assert "check" not in tree.subs["guard"].subs
     assert "setup" in tree.subs and "install" in tree.subs["guard"].subs
 
 
-def test_nested_deprecations_keep_the_kept_ones():
+@pytest.mark.parametrize("argv, want", [
+    (["unpin", "-y", "."], ["pin", "--remove", "-y", "."]),
+    (["lost", "--offline", "--json", "~/code"], ["scan", "--lost", "--json", "~/code"]),
+    (["check"], ["setup", "-n"]),
+    (["check", "--json"], ["setup", "-n", "--json"]),
+    (["apply"], ["setup", "-n"]),
+    (["apply", "-y"], ["setup", "-y"]),
+    (["apply", "--yes", "--json"], ["setup", "--yes", "--json"]),
+    (["audit", "--rewrite"], ["audit", "--fix"]),
+    (["audit", "--", "--rewrite"], ["audit", "--", "--rewrite"]),
+    (["check", "--policy", "p.toml"], ["check", "--policy", "p.toml"]),       # the team policy check stays
+    (["check", "--range=a..b"], ["check", "--range=a..b"]),
+    (["check", "--repo", "."], ["check", "--repo", "."]),
+    (["why", "--json"], ["why", "--json"]),
+    ([], []),
+])
+def test_aliases_rewrite_exactly(argv, want):
+    assert cli.removed(argv) is None
+    assert cli.alias(argv) == want
+
+
+@pytest.mark.parametrize("argv, what", [
+    (["init"], "init"), (["plan", "--json"], "plan"), (["which", "."], "which"), (["doctor"], "doctor"),
+    (["discover", "~/code"], "discover"), (["devcontainer"], "devcontainer"), (["preflight"], "preflight"),
+    (["agent"], "agent"), (["agent", "install", "claude"], "agent install"), (["agent", "status"], "agent status"),
+    (["mcp", "install"], "mcp install"), (["guard", "install"], "guard install"),
+    (["guard", "install", "-y", "--json"], "guard install"),
+    (["keys", "--generate"], "keys --generate"), (["lost", "--online"], "lost --online"),
+    (["lost", "--stale-days=30"], "lost --stale-days"), (["scan", "--suggest", "."], "scan --suggest"),
+    (["setup", "--write"], "setup --write"),
+])
+def test_removed_commands_are_found(argv, what):
+    assert cli.removed(argv) == what
+
+
+@pytest.mark.parametrize("argv", [
+    ["guard", "install", "--repo", "."], ["guard", "install", "--repo=."], ["agent", "uninstall"],
+    ["mcp", "uninstall"], ["mcp"], ["setup", "-n"], ["scan", "--lost"], ["keys"], ["scan", "--", "--suggest"],
+])
+def test_kept_forms_are_not_removed(argv):
+    assert cli.removed(argv) is None
+
+
+def test_kept_forms_still_parse():
     p, _ = cli.build_parser()
-    sub = cli._children(p)
-    wrapped = lambda path: cli._find(sub, path).get_default("func").__qualname__.endswith("_deprecate.<locals>.run")
-    assert wrapped("agent install") and wrapped("agent status") and wrapped("mcp install") and wrapped("plan")
-    assert not wrapped("agent uninstall") and not wrapped("mcp uninstall") and not wrapped("why")
+    assert p.parse_args(["guard", "install", "--repo", "."]).repo is not None
+    assert p.parse_args(["agent", "uninstall"]).func is not None
+    assert p.parse_args(["mcp", "uninstall"]).func is not None
 
 
-def test_a_deprecated_command_says_what_replaces_it(cfg, tmp_path, monkeypatch, capsys):
-    cfg()
-    repo = repo_with_remote(tmp_path, "app", WORK)
-    monkeypatch.delenv("GITPRO_NO_DEPRECATION")
-    capsys.readouterr()
-    assert run("which", str(repo)) == 0
-    assert capsys.readouterr().err == ("⚠ gitpro which is deprecated and will be removed in 0.5.0; "
-                                       "use: gitpro why --json\n")
-    assert run("which", "--json", str(repo)) == 0                 # JSON: a field, nothing on stderr
+def test_a_removed_command_says_what_replaces_it(home, capsys):
+    assert run("which", ".") == 2
     cap = capsys.readouterr()
-    assert json.loads(cap.out)["deprecated"] == {"removed_in": "0.5.0", "use": "gitpro why --json"}
-    assert cap.err == ""
-    assert run("scan", "--suggest", str(tmp_path)) == 0
-    assert "gitpro scan --suggest is deprecated" in capsys.readouterr().err
-    assert run("why", "--json", str(repo)) == 0                   # the field does not leak to the next run
-    assert "deprecated" not in out_json(capsys)
-    monkeypatch.setenv("GITPRO_NO_DEPRECATION", "1")
-    assert run("which", "--json", str(repo)) == 0
+    assert cap.err == "✗ gitpro which was removed in 0.5.0; use: gitpro why --json\n" and cap.out == ""
+    assert run("which", "--json", ".") == 2                      # JSON: the error object, nothing on stderr
     cap = capsys.readouterr()
-    assert "deprecated" not in json.loads(cap.out) and cap.err == ""
+    data = json.loads(cap.out)
+    assert data["ok"] is False and data["command"] == "which" and cap.err == ""
+    assert data["error"] == "gitpro which was removed in 0.5.0; use: gitpro why --json"
+    assert run("guard", "install", "-y") == 2
+    assert capsys.readouterr().err == "✗ gitpro guard install was removed in 0.5.0; use: gitpro setup\n"
+    assert run("init") == 2
+    assert not (home / config.USER_CONFIG).exists()
 
 
-def test_a_deprecated_command_without_replacement():
-    assert deprecation.notice("gitpro run", None) == \
-        "gitpro run is deprecated and will be removed in 0.5.0; nothing replaces it"
-    assert deprecation.field(None) == {"removed_in": "0.5.0", "use": None}
+def test_a_removed_command_without_replacement(capsys):
+    assert run("preflight") == 2
+    assert capsys.readouterr().err == "✗ gitpro preflight was removed in 0.5.0; nothing replaces it\n"
+
+
+def test_removed_is_checked_before_parsing(capsys):
+    assert run("doctor", "--no-such-flag") == 2                  # the tombstone, not an argparse error
+    assert "gitpro doctor was removed in 0.5.0" in capsys.readouterr().err
 
 
 def test_deprecations_capability(capsys):
     assert run("--version", "--json") == 0
-    caps = out_json(capsys)["capabilities"]
+    caps = set(out_json(capsys)["capabilities"])
     assert {"deprecations.v1", "why.commit", "scan.lost", "pin.remove", "audit.fix", "setup.dry-run",
-            "setup.learn"} <= set(caps)
+            "setup.learn"} <= caps
+    assert not caps & {"which.json", "lost", "doctor", "discover", "init.discover", "agent.install",
+                       "agent.status", "mcp.install", "devcontainer"}
 
 
 def test_setup_without_terminal_is_refused(cfg):
@@ -301,12 +348,12 @@ def test_setup_without_terminal_is_refused(cfg):
     assert r.returncode == 2 and "gitpro setup -n" in r.stderr
 
 
-def test_only_the_drift_check_is_deprecated(cfg, tmp_path, monkeypatch, capsys):
+def test_plain_check_is_setup_n(cfg, tmp_path, capsys):
     cfg()
     repo = repo_with_remote(tmp_path, "app", WORK)
-    monkeypatch.delenv("GITPRO_NO_DEPRECATION")
+    assert run("setup", "-y", "--agent", "none") == 0
     capsys.readouterr()
-    run("check")
-    assert "gitpro check without --policy, --repo or --range is deprecated" in capsys.readouterr().err
+    assert run("check", "--agent", "none", "--json") == 0
+    assert out_json(capsys)["command"] == "setup"
     run("check", "--repo", str(repo))                             # the team policy check stays
-    assert "deprecated" not in capsys.readouterr().err
+    assert "removed" not in capsys.readouterr().err

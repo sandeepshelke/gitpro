@@ -1,4 +1,5 @@
-"""Dispatch, hot path, --version/--json, which/check --json, import cost, Python 3.9 rules."""
+"""Dispatch, hot path, --version/--json, bare check, import cost, Python 3.9 rules."""
+import argparse
 import ast
 import json
 import re
@@ -19,55 +20,17 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "gitpro"
 
 
-# ---------------------------------------------------------------- which / check (22, 23)
+# ---------------------------------------------------------------- check (23)
 
-def test_which_not_a_repo(home, tmp_path, capsys):  # 22
-    assert run("which", str(tmp_path)) == 2
-    cap = capsys.readouterr()
-    assert f"✗ {tmp_path}: not a git repository" in cap.err and cap.out == ""
-    assert run("which", "--json", str(tmp_path)) == 2
-    cap = capsys.readouterr()
-    assert json.loads(cap.out)["ok"] is False and cap.err == ""
-
-
-def test_which_json(cfg, tmp_path, capsys, home):  # 22
-    cfg()
-    repo = repo_with_remote(tmp_path, "app", "git@github.com:corp-org/app.git")
-    git(repo, "config", "url.git@github-x:.insteadOf", "git@github.com:")
-    capsys.readouterr()
-    assert run("which", "--json", str(repo)) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["ok"] is True and data["command"] == "which" and data["repo"] == str(repo)
-    assert data["remotes"] == {"origin": "git@github.com:corp-org/app.git"}  # raw, before insteadOf
-    assert list(data["settings"]) == ["user.name", "user.email", "user.signingkey", "commit.gpgsign",
-                                      "core.sshcommand"]
-    assert data["settings"]["user.email"] == {"value": "me@corp.test", "origin": f"file:{home}/.gitconfig-work-github",
-                                              "scope": "generated"}
-    assert data["settings"]["commit.gpgsign"] == {"value": None, "origin": None, "scope": None}
-    assert "id_work" in data["settings"]["core.sshcommand"]["value"]
-
-
-def test_which_text(cfg, tmp_path, capsys):
-    cfg()
-    repo = repo_with_remote(tmp_path, "app", "git@github.com:corp-org/app.git")
-    capsys.readouterr()
-    assert run("which", str(repo)) == 0
-    out = capsys.readouterr().out
-    assert "remote.origin.url git@github.com:corp-org/app.git" in out
-    assert "user.email       me@corp.test   [file:~/.gitconfig-work-github]" in out
-    assert "core.sshcommand" in out and "core.sshCommand" not in out
-
-
-def test_check_json(cfg, home, capsys):  # 23
+def test_check_without_policy_is_setup_preview(cfg, capsys):  # 23, spec 22 section 10.4
     cfg()
     capsys.readouterr()
-    assert run("check", "--json") == 0
-    assert json.loads(capsys.readouterr().out) == {"ok": True, "command": "check", "changes": [], "up_to_date": True}
-    (home / ".gitconfig-personal").write_text("tampered\n")
-    assert run("check", "--json") == 1
-    data = json.loads(capsys.readouterr().out)
-    assert data["up_to_date"] is False and data["ok"] is True
-    assert data["changes"] == [{"action": "update", "path": str(home / ".gitconfig-personal"), "mode": None}]
+    rc = run("check", "--json")
+    a = capsys.readouterr().out
+    assert run("setup", "-n", "--json") == rc
+    assert capsys.readouterr().out == a and json.loads(a)["command"] == "setup"
+    assert cli.cmd_check(argparse.Namespace(json=False)) == 2      # unreachable from argv: alias() takes it first
+    assert "check needs --policy" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------- version (24, 28)
@@ -79,7 +42,8 @@ def test_version(capsys):  # 24
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is True and data["command"] == "version" and data["version"] == gitpro.__version__
     assert data["python"] == ".".join(map(str, sys.version_info[:3]))
-    assert {"why", "why.config", "which.json", "check.json"} <= set(data["capabilities"])
+    assert {"why", "why.config", "check.policy"} <= set(data["capabilities"])
+    assert not {"which.json", "check.json"} & set(data["capabilities"])   # removed in 0.5.0
     assert data["capabilities"] == sorted(data["capabilities"])
 
 
@@ -109,7 +73,7 @@ def test_json_error_on_stdout(home, tmp_path, capsys, monkeypatch):  # 25
 
 def test_root_refusal_is_json(home, capsys, monkeypatch):
     monkeypatch.setattr(os, "geteuid", lambda: 0)
-    assert cli.main(["which", "--json"]) == 2
+    assert cli.main(["why", "--json"]) == 2
     assert "not root" in json.loads(capsys.readouterr().out)["error"]
 
 
@@ -201,7 +165,7 @@ def test_guarded_error_path(capsys):  # V-006: one error helper for cli and hot 
 def test_caller_umask(home, capsys):  # V-007
     old = os.umask(0o022)
     try:
-        cli.main(["which", str(home)])
+        cli.main(["why", str(home)])
         assert cli.CALLER_UMASK == 0o022 and os.umask(0o077) == 0o077
     finally:
         os.umask(old)
@@ -229,7 +193,7 @@ def test_caller_umask_helper(monkeypatch, capsys):  # QA01-5
 
 def test_version_json_dest_is_distinct(home, tmp_path, capsys):  # V-017
     p, _ = cli.build_parser()
-    ns = p.parse_args(["which", "--json", "."])
+    ns = p.parse_args(["why", "--json", "."])
     assert ns.json is True and ns.version_json is False
 
 
@@ -241,7 +205,8 @@ def test_module_without_register_is_ignored(monkeypatch):
 
 def test_extensions_list():
     assert cli.EXTENSIONS == sorted(cli.EXTENSIONS) and "gitpro.resolve" in cli.EXTENSIONS
-    assert len(cli.EXTENSIONS) == 21 and {"gitpro.setup", "gitpro.operations", "gitpro.changes"} <= set(cli.EXTENSIONS)
+    assert len(cli.EXTENSIONS) == 15 and "gitpro.setup" in cli.EXTENSIONS
+    assert not {"gitpro.operations", "gitpro.changes", "gitpro.doctor", "gitpro.lost"} & set(cli.EXTENSIONS)
 
 
 # ---------------------------------------------------------------- hot path (27)
