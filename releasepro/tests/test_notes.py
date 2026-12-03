@@ -134,6 +134,16 @@ def test_release_notes_are_the_section_then_where_to_get_it(repo):
                          "- MCP Registry: `io.github.Owner/tool`\n")
 
 
+def test_get_it_names_every_project_and_server(repo):
+    text = (repo / rcfg.FILE).read_text(encoding="utf-8")
+    text = text.replace("[channel.pypi]\n", '[channel.pypi]\nalso = ["tool-cli"]\n', 1)
+    text = text.replace('name = "io.github.Owner/tool"\n', 'name = "io.github.Owner/tool"\nalso = ["io.github.Owner/cli"]\n', 1)
+    (repo / rcfg.FILE).write_text(text, encoding="utf-8")
+    lines = notes.get_it(load(repo), "1.2.0")
+    assert "- PyPI: `pip install tool-cli==1.2.0`, https://pypi.org/project/tool-cli/1.2.0/" in lines
+    assert "- MCP Registry: `io.github.Owner/tool`, `io.github.Owner/cli`" in lines
+
+
 def test_release_notes_without_channels_have_no_get_it(repo):
     (repo / rcfg.FILE).write_text('[release]\nrepo = "Owner/tool"\nversion_file = "VERSION"\n[notes]\n',
                                   encoding="utf-8")

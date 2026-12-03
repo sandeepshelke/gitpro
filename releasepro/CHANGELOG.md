@@ -8,6 +8,12 @@ All notable changes to releasepro. The format follows
 releasepro now ships inside the gitpro package (`pipx install gitpro`); see
 gitpro's CHANGELOG.md for its releases.
 
+### Added
+
+- `[channel.pypi]` and `[channel.mcp-registry]` take `also = [...]`: more PyPI
+  projects or MCP servers one run publishes. `verify`, the gates and the release
+  notes name each of them.
+
 ### Fixed
 
 - `run`, run again on a run that has a failed job but has not ended, waits for

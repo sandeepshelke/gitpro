@@ -44,6 +44,17 @@ def test_gate_texts_name_what_each_gate_publishes_and_can_be_overridden(tmp_path
     assert texts["mcp-registry"] == "publishes server.json 1.0.0 to the MCP Registry (it cannot be changed later)"
 
 
+def test_pypi_and_mcp_registry_take_more_names_the_same_run_publishes(tmp_path):
+    cfg = load(tmp_path, MINIMAL + '[channel.pypi]\nalso = ["tool-cli"]\n'
+                                   '[channel.mcp-registry]\nname = "io.github.Owner/tool"\nalso = ["io.github.Owner/cli"]\n')
+    assert cfg.pypi.projects == ["tool", "tool-cli"] and cfg.mcp_names == ["io.github.Owner/tool", "io.github.Owner/cli"]
+    texts = cfg.gate_texts("1.0.0")
+    assert texts["pypi"] == "publishes tool and tool-cli 1.0.0 to PyPI (a version can never be uploaded again)"
+    assert texts["mcp-registry"] == ("publishes io.github.Owner/tool and io.github.Owner/cli 1.0.0 to the MCP Registry"
+                                     " (it cannot be changed later)")
+    assert load(tmp_path, MINIMAL).mcp_names == []
+
+
 def test_a_tag_and_assets_take_v(tmp_path):
     cfg = load(tmp_path, MINIMAL.replace('"VERSION"\n', '"VERSION"\ntag = "release-{v}"\n')
                + '[channel.github]\nassets = ["a-{v}.whl"]\n')

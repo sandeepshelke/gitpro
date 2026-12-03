@@ -157,12 +157,14 @@ preflight = ["gitpro why"]         # extra commands that must exit 0; optional
 
 [channel.pypi]
 project = "name"
+also = ["name-cli"]                # optional: more projects the same run uploads
 [channel.vscode-marketplace]
 extension = "publisher.name"
 [channel.openvsx]
 extension = "namespace/name"
 [channel.mcp-registry]
 name = "io.github.Owner/name"
+also = ["io.github.Owner/name-cli"]   # optional: more servers the same run publishes
 [channel.site]
 url = "https://example.dev/"
 names_version = '"softwareVersion": "{v}"'   # what the page must contain

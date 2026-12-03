@@ -1,3 +1,4 @@
+0.5.1  2026-12-03  llmpro has gitpro's version and is on PyPI and the MCP Registry again
 0.5.0  2026-12-02  one package: gitpro installs llmpro and releasepro; Python 3.11+
 0.4.6  2026-11-06  setup covers agents and skills, why gives the guard verdict
 0.4.5  2026-10-22  release: releasepro 0.2.2, plain short announcement

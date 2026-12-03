@@ -4,7 +4,17 @@ All notable changes to gitpro. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Release notes for
 earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpro/releases).
 
-## Unreleased
+## 0.5.1 (2026-12-03)
+
+### Added
+
+- llmpro is on PyPI and the MCP Registry again, at gitpro's version:
+  `pipx install llmpro` installs gitpro 0.5.1 with the same three commands,
+  and `uvx llmpro mcp` runs llmpro's MCP server, listed as
+  `io.github.sandeepshelke/llmpro`. Install one of the two with pipx, not both.
+- releasepro: `[channel.pypi]` and `[channel.mcp-registry]` take
+  `also = [...]` for more projects or servers one run publishes; `verify`
+  checks each of them.
 
 ### Fixed
 
@@ -21,6 +31,9 @@ earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpr
 
 ### Changed
 
+- `llmpro --version` and its MCP server print gitpro's version (0.5.1), no
+  longer one of llmpro's own (0.1.4); later llmpro changes are in this
+  changelog.
 - The llmpro Claude Code plugin is listed in gitpro's marketplace:
   `/plugin marketplace add sandeepshelke/gitpro`, then `/plugin install llmpro@gitpro`.
 - The release checks and writes its notes with the releasepro in this repository, no longer a

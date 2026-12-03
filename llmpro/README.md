@@ -10,7 +10,7 @@ You need Python 3.11 or later and git. llmpro is part of gitpro: installing gitp
 
     pipx install gitpro
 
-The separate llmpro package on PyPI stopped at 0.1.4; if you have it, run `pipx uninstall llmpro` first. `llmpro --version` prints llmpro's own version, which moves apart from gitpro's.
+`pipx install llmpro` does the same: from 0.5.1 the llmpro package on PyPI installs gitpro at the same version, with the same commands. llmpro has gitpro's version. Install one of the two with pipx, not both: they give the same commands.
 
 ## Set up
 

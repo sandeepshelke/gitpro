@@ -1,5 +1,8 @@
 # 21 Releases run by releasepro
 
+Superseded by gitpro 0.5.0 and 0.5.1 (2026-12-03): llmpro ships in the gitpro package, has its
+version and is released by its workflow; see docs/releasing.md. Kept as the record of round 5.
+
 Round 5 (2026-10-22). llmpro 0.1.0 was released by its own Release workflow: started by hand, with no
 gate before the GitHub release, and the version written in two places (`src/llmpro/__init__.py` and
 `.claude-plugin/plugin.json`). From 0.1.1 on, releasepro (https://github.com/sandeepshelke/releasepro) runs

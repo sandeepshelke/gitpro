@@ -34,6 +34,11 @@ class SetupError(Exception):
 class PyPI:
     project: str
     files: List[str]              # packagetypes PyPI must list, e.g. bdist_wheel and sdist
+    also: List[str] = field(default_factory=list)   # more projects the same run uploads at the same version
+
+    @property
+    def projects(self) -> List[str]:
+        return [self.project, *self.also]
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ class Config:
     marketplace: Optional[Marketplace] = None
     openvsx: Optional[OpenVSX] = None
     mcp_registry: Optional[str] = None
+    mcp_also: List[str] = field(default_factory=list)   # more server names the same run publishes
     site: Optional[Site] = None
     notes: Optional[Notes] = None
     gates: Dict[str, str] = field(default_factory=dict)
@@ -104,19 +110,25 @@ class Config:
     def tag_of(self, v: str) -> str:
         return fill(self.tag, v)
 
+    @property
+    def mcp_names(self) -> List[str]:
+        return [self.mcp_registry, *self.mcp_also] if self.mcp_registry else []
+
     def gate_texts(self, v: str) -> Dict[str, str]:
         """What each known gate publishes; a gate not in here is never approved."""
         tag = self.tag_of(v)
         assets = [fill(a, v) for a in self.assets]
         texts = {"release": f"creates tag {tag} and the GitHub release" + (f" ({', '.join(assets)})" if assets else "")}
         if self.pypi:
-            texts["pypi"] = f"publishes {self.pypi.project} {v} to PyPI (a version can never be uploaded again)"
+            texts["pypi"] = (f"publishes {' and '.join(self.pypi.projects)} {v} to PyPI"
+                             " (a version can never be uploaded again)")
         if self.marketplace:
             texts["marketplace"] = "publishes the VSIX to the VS Code Marketplace"
         if self.openvsx:
             texts["openvsx"] = "publishes the VSIX to Open VSX"
         if self.mcp_registry:
-            texts["mcp-registry"] = f"publishes server.json {v} to the MCP Registry (it cannot be changed later)"
+            texts["mcp-registry"] = (f"publishes {'server.json' if not self.mcp_also else ' and '.join(self.mcp_names)}"
+                                     f" {v} to the MCP Registry (it cannot be changed later)")
         texts.update({k: fill(t, v) for k, t in self.gates.items()})
         return texts
 
@@ -223,7 +235,8 @@ def load(path: Path) -> Config:
     gh.done()
     if "pypi" in channels.data:
         t = _Table("[channel.pypi]", channels.get("pypi", dict))
-        cfg["pypi"] = PyPI(t.get("project", str, cfg["name"]), t.get("files", list, ["bdist_wheel", "sdist"]))
+        cfg["pypi"] = PyPI(t.get("project", str, cfg["name"]), t.get("files", list, ["bdist_wheel", "sdist"]),
+                           t.get("also", list, []))
         t.done()
     if "vscode-marketplace" in channels.data:
         t = _Table("[channel.vscode-marketplace]", channels.get("vscode-marketplace", dict))
@@ -244,6 +257,7 @@ def load(path: Path) -> Config:
     if "mcp-registry" in channels.data:
         t = _Table("[channel.mcp-registry]", channels.get("mcp-registry", dict))
         cfg["mcp_registry"] = t.get("name", str, required=True)
+        cfg["mcp_also"] = t.get("also", list, [])
         t.done()
     if "site" in channels.data:
         t = _Table("[channel.site]", channels.get("site", dict))

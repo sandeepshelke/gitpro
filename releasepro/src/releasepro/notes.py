@@ -107,14 +107,14 @@ def release_url(cfg: Config, v: str) -> str:
 def get_it(cfg: Config, v: str) -> List[str]:
     """One line per channel that is on, as Markdown list items."""
     out = []
-    if cfg.pypi:
-        out.append(f"- PyPI: `pip install {cfg.pypi.project}=={v}`, https://pypi.org/project/{cfg.pypi.project}/{v}/")
+    for project in cfg.pypi.projects if cfg.pypi else []:
+        out.append(f"- PyPI: `pip install {project}=={v}`, https://pypi.org/project/{project}/{v}/")
     if cfg.marketplace:
         out.append(f"- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName={cfg.marketplace.extension}")
     if cfg.openvsx:
         out.append(f"- Open VSX: https://open-vsx.org/extension/{cfg.openvsx.extension}")
-    if cfg.mcp_registry:
-        out.append(f"- MCP Registry: `{cfg.mcp_registry}`")
+    if cfg.mcp_names:
+        out.append(f"- MCP Registry: {', '.join(f'`{n}`' for n in cfg.mcp_names)}")
     return out
 
 

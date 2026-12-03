@@ -9,10 +9,12 @@ workflow = "release.yml"
 preflight = ["gitpro why"]            # must exit 0 before a run starts
 
 [channel.github]
-assets = ["gitpro-{v}-py3-none-any.whl", "gitpro-{v}.tar.gz", "gitpro-{v}.vsix", "SHA256SUMS", "ANNOUNCEMENT.md"]
+assets = ["gitpro-{v}-py3-none-any.whl", "gitpro-{v}.tar.gz", "llmpro-{v}-py3-none-any.whl", "llmpro-{v}.tar.gz",
+          "gitpro-{v}.vsix", "SHA256SUMS", "ANNOUNCEMENT.md"]
 
 [channel.pypi]
 project = "gitpro"
+also = ["llmpro"]                     # llmpro/pypi: installs gitpro at the same version
 
 [channel.vscode-marketplace]
 extension = "yantrakar.gitpro"
@@ -23,6 +25,7 @@ extension = "yantrakar/gitpro"
 
 [channel.mcp-registry]
 name = "io.github.sandeepshelke/gitpro"
+also = ["io.github.sandeepshelke/llmpro"]   # llmpro/pypi/server.json
 
 [channel.site]
 url = "https://gitpro.dev/"

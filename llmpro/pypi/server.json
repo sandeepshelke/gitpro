@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.sandeepshelke/llmpro",
+  "title": "llmpro",
+  "description": "Search past AI assistant chats and memories in one store, and check it for secrets. Read-only.",
+  "repository": {
+    "url": "https://github.com/sandeepshelke/gitpro",
+    "source": "github",
+    "subfolder": "llmpro"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "llmpro",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}

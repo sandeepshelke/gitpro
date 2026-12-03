@@ -1,19 +1,7 @@
 # Changelog
 
-All notable changes to llmpro (developed as agentspro). The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). A release needs a section
-`## X.Y.Z (YYYY-MM-DD)` for its version; see docs/releasing.md.
-
-## Unreleased
-
-llmpro now ships inside the gitpro package (`pipx install gitpro`); see gitpro's CHANGELOG.md for
-its releases.
-
-### Changed
-
-- The Claude Code plugin is listed in gitpro's marketplace: `/plugin marketplace add
-  sandeepshelke/gitpro`, then `/plugin install llmpro@gitpro`.
-- When gitpro is missing, the hint is `pipx install gitpro`; the `llmpro[git]` extra is gone.
+Changes to llmpro (developed as agentspro) up to 0.1.4. llmpro now ships in the gitpro package and,
+from 0.5.1, has its version: later changes are in gitpro's CHANGELOG.md, at the repository root.
 
 ## 0.1.4 (2026-10-27)
 

@@ -1,0 +1,43 @@
+# The llmpro project on PyPI: no code of its own. llmpro ships in the gitpro package and has its version;
+# this one installs gitpro at that version and gives the same commands, so `pipx install llmpro` and
+# `uvx llmpro mcp` work. The release stamps the version and the pin (scripts/versions.py --stamp); in git
+# both hold the placeholder 0.0.0.
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "llmpro"
+version = "0.0.0"
+description = "One store for your AI assistants' chats, memories and skills, kept free of secrets; installs gitpro, which ships it"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Yantrakar" }, { name = "Sandeep Shelke" }]
+requires-python = ">=3.11"
+dependencies = ["gitpro==0.0.0"]
+keywords = ["llm", "ai", "assistant", "memory", "secrets", "mcp"]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Source = "https://github.com/sandeepshelke/gitpro/tree/main/llmpro"
+Documentation = "https://github.com/sandeepshelke/gitpro/blob/main/llmpro/README.md"
+Issues = "https://github.com/sandeepshelke/gitpro/issues"
+
+[project.scripts]   # gitpro's, so pipx and uvx find them in this package
+gitpro = "gitpro.hot:main"
+llmpro = "llmpro.cli:main"
+releasepro = "releasepro.cli:main"
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true   # metadata only: the code is gitpro's
+
+[tool.hatch.build.targets.sdist]
+include = ["/pyproject.toml", "/README.md", "/LICENSE"]

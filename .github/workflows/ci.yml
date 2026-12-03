@@ -49,9 +49,15 @@ jobs:
       # Built as release.yml builds it; each smoke test installs the wheel with its dependencies in a venv.
       - run: pip install build
       - run: python -m build --outdir dist .
-      - run: python tests/smoke_wheel.py dist/*.whl
+      - run: python tests/smoke_wheel.py dist/gitpro-*.whl
       - if: runner.os == 'Linux'
-        run: python llmpro/tests/smoke_wheel.py dist/*.whl
+        run: python llmpro/tests/smoke_wheel.py dist/gitpro-*.whl
+      - name: The llmpro package on PyPI, stamped as the release stamps it
+        if: runner.os == 'Linux'
+        run: |
+          python3 scripts/versions.py --stamp
+          python -m build --outdir dist llmpro/pypi
+          python tests/smoke_llmpro.py dist/llmpro-*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: wheel-${{ matrix.os }}-py${{ matrix.python }}

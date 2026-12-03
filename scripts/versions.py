@@ -5,12 +5,14 @@ Line 1 is the active version, then a comment (`0.4.0  2026-10-16  summary`); lin
 versions, newest first, in the same form. Only the first word of line 1 is the version.
 
     python3 scripts/versions.py            # prints it; exit 1 and the reason on stderr if it is not X.Y.Z
-    python3 scripts/versions.py --stamp    # writes it into vscode/package.json and server.json
+    python3 scripts/versions.py --stamp    # writes it into vscode/package.json, the server.json files and llmpro's PyPI package
 
 PyPI gets it from hatch (pyproject.toml reads VERSION; gitpro.__version__ reads it too); gitpro.dev gets it from design/site_meta.py.
-The VSIX and the MCP Registry entry need a version inside a file, so the workflows run --stamp on their
-checkout right before packaging or publishing. --stamp is never committed: server.json in git holds no version, and vscode/package.json holds the
-placeholder 0.0.0, because VS Code loads no extension without a version (the integration test, F5).
+The VSIX, the MCP Registry entries and the llmpro package on PyPI (llmpro/pypi, which installs gitpro at
+the same version) need a version inside a file, so the workflows run --stamp on their checkout right before
+packaging or publishing. --stamp is never committed: the server.json files in git hold no version, and
+vscode/package.json and llmpro/pypi/pyproject.toml hold the placeholder 0.0.0, because VS Code loads no
+extension without a version (the integration test, F5) and a pyproject must have one.
 The edits are made on the text, so each file keeps its formatting. Standard library only: the release
 check job runs this before anything is installed.
 """
@@ -45,10 +47,14 @@ def _insert(text: str, line: str, anchor: str, after: bool = False) -> str:
     return re.sub(anchor, put, text, flags=re.M)
 
 
+SERVERS = ("server.json", "llmpro/pypi/server.json")
+LLMPRO = "llmpro/pypi/pyproject.toml"
+
+
 def stamp(root: Path = ROOT) -> List[str]:
     """Write the version into root's vscode/package.json (and the root entries of package-lock.json when
-    it has them) and server.json (version and every packages[].version). Returns the files written.
-    Running it twice gives the same bytes."""
+    it has them), each server.json (version and every packages[].version) and llmpro/pypi/pyproject.toml
+    (its version and its gitpro pin). Returns the files written. Running it twice gives the same bytes."""
     v = version(root)
     field = f'"version": "{v}",'
     done = []
@@ -76,11 +82,20 @@ def stamp(root: Path = ROOT) -> List[str]:
         text = _insert(text, field, r'^  "packages": \[.*\n')
         return _insert(text, field, r'^ *"identifier": .*\n', after=True)
 
+    def llmpro(text: str) -> str:
+        text, versions = re.subn(r'^version = "[^"]*"$', f'version = "{v}"', text, flags=re.M)
+        text, pins = re.subn(r'"gitpro==[^"]*"', f'"gitpro=={v}"', text)
+        if (versions, pins) != (1, 1):
+            raise ValueError(f"{LLMPRO} needs one version line and one gitpro== pin")
+        return text
+
     edit("vscode/package.json", package)
     lock_path = root / "vscode/package-lock.json"
     if lock_path.exists() and re.search(r'^  "version":', lock_path.read_text(encoding="utf-8"), re.M):
         edit("vscode/package-lock.json", lock)
-    edit("server.json", server)
+    for rel in SERVERS:
+        edit(rel, server)
+    edit(LLMPRO, llmpro)
     return done
 
 

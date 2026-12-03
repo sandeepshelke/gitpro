@@ -265,8 +265,9 @@ def published(cfg: Config, acc: forge.Account, v: str) -> Optional[str]:
         return f"tag {tag} already exists on GitHub"
     if "HTTP 404" not in (r.stderr + r.stdout):
         raise Stop(f"could not check tag {tag} on GitHub: {why_failed(r)}")
-    if cfg.pypi and on_pypi(cfg.pypi.project, v) is not None:
-        return f"PyPI already has {cfg.pypi.project} {v}"
+    for project in cfg.pypi.projects if cfg.pypi else []:
+        if on_pypi(project, v) is not None:
+            return f"PyPI already has {project} {v}"
     return None
 
 
@@ -563,24 +564,24 @@ def checks(cfg: Config, acc: Optional[forge.Account], v: str, openvsx: bool,
     Marketplace, Open VSX and the site can show a version minutes after it is published, or miss it on one
     look, so they are looked at every LATE_POLL seconds, for up to `wait`. Open VSX is checked only when `openvsx` (its job published)."""
     out: List[Tuple[str, Optional[bool]]] = []
-    if cfg.pypi:
-        p = cfg.pypi
+    p = cfg.pypi
+    for project in p.projects if p else []:
         try:
-            files = {u.get("packagetype") for u in (on_pypi(p.project, v) or {}).get("urls", [])}
+            files = {u.get("packagetype") for u in (on_pypi(project, v) or {}).get("urls", [])}
             what = " and ".join(p.files)
-            out.append((f"PyPI lists {p.project} {v}" + (f" with {what}" if p.files else ""),
+            out.append((f"PyPI lists {project} {v}" + (f" with {what}" if p.files else ""),
                         bool(files) and set(p.files) <= files))
         except Stop:
-            out.append((f"PyPI lists {p.project} {v}", False))
+            out.append((f"PyPI lists {project} {v}", False))
     tag = cfg.tag_of(v)
     names = release_assets(cfg, acc, v)
     want = {fill(a, v) for a in cfg.assets}
     out.append((f"the GitHub release {tag} " + (f"has {', '.join(sorted(want))}" if want else "exists"),
                 names is not None and want <= names))
     late: List[Tuple[str, Optional[Callable[[], bool]]]] = []     # no look: not checked
-    if cfg.mcp_registry:
-        server = f"{REGISTRY}/v0.1/servers/{urllib.parse.quote(cfg.mcp_registry, safe='')}/versions/{v}"
-        late.append((f"the MCP Registry has {cfg.mcp_registry} {v}", lambda: http(server)[0] == 200))
+    for name in cfg.mcp_names:
+        server = f"{REGISTRY}/v0.1/servers/{urllib.parse.quote(name, safe='')}/versions/{v}"
+        late.append((f"the MCP Registry has {name} {v}", lambda server=server: http(server)[0] == 200))
     if cfg.marketplace:
         ext = cfg.marketplace.extension
         late.append((f"the Marketplace lists {v}", lambda: v in (marketplace_versions(ext) or [])))

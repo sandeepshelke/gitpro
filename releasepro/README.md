@@ -56,6 +56,9 @@ Other channels: `[channel.vscode-marketplace] extension = "publisher.name"`,
 `[channel.mcp-registry] name = "io.github.Owner/name"` and
 `[channel.site] url = "https://…"`, with `names_version` for the text the page holds
 once it is on the new version (`{v}` is the version).
+When one run uploads more than one PyPI project, or publishes more than one MCP server,
+name the others with `also = ["other-name"]` in `[channel.pypi]` or `[channel.mcp-registry]`;
+`verify` then checks each of them.
 
 Then, on the release branch, with the version file and the changelog updated:
 

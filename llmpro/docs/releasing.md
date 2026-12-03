@@ -1,23 +1,23 @@
 # Releasing
 
-llmpro ships inside the gitpro package, so a gitpro release publishes it: the Release workflow at the
-repo root (`.github/workflows/release.yml`), started with `releasepro run`, as gitpro's own release
-notes say. llmpro has no workflow, PyPI project or tag of its own any more; the `llmpro` package on PyPI
-stopped at 0.1.4.
+llmpro ships in the gitpro package and has its version (from 0.5.1): `llmpro --version` and the MCP
+server print gitpro's. A gitpro release publishes llmpro. Its Release workflow at the repo root
+(`.github/workflows/release.yml`), started with `releasepro run --as LOGIN`, builds the gitpro package and
+the `llmpro` package in `pypi/`, and publishes both to PyPI and both server.json files to the MCP
+Registry.
 
-llmpro keeps its own version, which `llmpro --version` and the MCP server print. When a change to llmpro
-goes into a gitpro release:
+The `llmpro` package on PyPI holds no code: it installs gitpro at the same version and gives the same
+commands, so `pipx install llmpro` and `uvx llmpro mcp` work. Its pyproject and server.json hold no
+version in git; the release writes it (`scripts/versions.py --stamp`).
 
-1. Write the new version as the first line of `src/llmpro/VERSION`:
-   `X.Y.Z  YYYY-MM-DD  <one line on what changed>`, above the older lines. The version is written
-   nowhere else; the Claude Code plugin has no version (Claude Code sees an update from the commit).
-2. In `CHANGELOG.md` here, give that version a section `## X.Y.Z (YYYY-MM-DD)`, and check it in this
-   folder with `releasepro notes --check`. Say what changed for users in gitpro's `CHANGELOG.md` too:
-   gitpro's release notes are made from that one.
-3. Release gitpro (its `src/gitpro/VERSION` and `CHANGELOG.md`, then `releasepro run --as LOGIN` at the
-   repo root).
+When a change to llmpro goes into a release, say what changed for users in gitpro's `CHANGELOG.md`, then
+release gitpro (its `src/gitpro/VERSION` and `CHANGELOG.md`, then `releasepro run --as LOGIN` at the repo
+root). llmpro's own `CHANGELOG.md` stops at 0.1.4.
 
-To install a release on a machine: `pipx install gitpro`, or `pipx upgrade gitpro`.
+PyPI takes the `llmpro` upload only from a trusted publisher set up on the llmpro project for this repo:
+owner `sandeepshelke`, repository `gitpro`, workflow `release.yml`, environment `pypi`.
+
+To install a release on a machine: `pipx install gitpro` (or `pipx install llmpro`), and `pipx upgrade`.
 
 The VS Code extension `yantrakar.llmpro` is a placeholder from `names/vscode`; there is no extension
 build yet.
