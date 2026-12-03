@@ -19,6 +19,13 @@ earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpr
   their own, so a missing dependency fails in CI, not in the release; CI builds
   the wheel as the release does.
 
+### Changed
+
+- The llmpro Claude Code plugin is listed in gitpro's marketplace:
+  `/plugin marketplace add sandeepshelke/gitpro`, then `/plugin install llmpro@gitpro`.
+- The release checks and writes its notes with the releasepro in this repository, no longer a
+  pinned releasepro from PyPI.
+
 ## 0.5.0 (2026-12-02)
 
 ### Changed
