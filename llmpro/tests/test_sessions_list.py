@@ -697,7 +697,7 @@ def test_listing_twenty_records_is_quick_and_imports_no_importer(home, proc):
 
 
 def test_listing_imports_no_importer_and_no_plugin():
-    src = os.path.dirname(os.path.dirname(sessions.__file__))
+    src = os.path.dirname(os.path.dirname(os.path.dirname(sessions.__file__)))   # llmpro/src, not the package
     code = ('import sys; sys.path.insert(0, sys.argv[1]); from llmpro import sessions; '
             'from llmpro.sessions import claude, copilot, opencode; '
             'print([m for m in sys.modules if m.startswith(("llmpro.importer", "llmpro.plugins", "llmpro.sync"))])')

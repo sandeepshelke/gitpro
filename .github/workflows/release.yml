@@ -77,7 +77,7 @@ jobs:
           node-version: 22
       - run: pip install build
       - run: python -m build --outdir dist .
-      - run: python tests/smoke_wheel.py dist/*.whl
+      - run: python tests/smoke_wheel.py dist/gitpro-*.whl
       - name: VS Code extension
         working-directory: vscode
         run: |
@@ -85,6 +85,10 @@ jobs:
           npm test
           python3 ../scripts/versions.py --stamp
           npx vsce package --out ../dist/
+      - name: The llmpro package on PyPI (stamped above; it installs this gitpro and its commands)
+        run: |
+          python -m build --outdir dist llmpro/pypi
+          python tests/smoke_llmpro.py dist/llmpro-*.whl
       - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - name: The release notes and the announcement draft
         env:
@@ -161,7 +165,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: pypi
-      url: https://pypi.org/project/gitpro/
+      url: https://pypi.org/project/gitpro/   # and llmpro: a trusted publisher on each project
     permissions:
       id-token: write  # trusted publishing; no token is stored
     steps:

@@ -69,3 +69,25 @@ def test_the_release_notes_come_from_the_changelog():
     assert "pip install dist/gitpro-*.whl" in block["build"]
     toml = (ROOT / "releasepro.toml").read_text(encoding="utf-8")
     assert '"ANNOUNCEMENT.md"' in toml and 'changelog = "CHANGELOG.md"' in toml
+
+
+def test_the_llmpro_package_is_built_tested_and_published_with_gitpro():
+    """0.5.1: llmpro/pypi is built after --stamp (the VS Code step runs it), smoke-tested against the gitpro
+    wheel of the same run, attached to the release with it, and uploaded by the same pypi job. The MCP
+    Registry job publishes its server.json after gitpro's. The smoke tests name the gitpro wheel, since
+    dist/ holds two."""
+    release = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    jobs = release.split("\njobs:\n", 1)[1]
+    block = {m.group(1): m.group(2) for m in re.finditer(r"^  ([a-z-]+):\n((?:    .*\n|\n)*)", jobs, re.M)}
+    build = block["build"]
+    assert build.index("versions.py --stamp") < build.index("python -m build --outdir dist llmpro/pypi") \
+        < build.index("python tests/smoke_llmpro.py dist/llmpro-*.whl") < build.index("sha256sum")
+    ci = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    for text in (release, ci):
+        assert "dist/*.whl\n" not in text.split("upload-artifact")[0]
+    assert "python tests/smoke_llmpro.py dist/llmpro-*.whl" in ci
+    assert "rm dist/*.vsix dist/SHA256SUMS" in block["pypi"]          # both projects' files go up
+    registry = (ROOT / ".github/workflows/mcp-registry.yml").read_text(encoding="utf-8")
+    assert "for dir in . llmpro/pypi; do" in registry and '"https://pypi.org/pypi/$package/$VERSION/json"' in registry
+    toml = (ROOT / "releasepro.toml").read_text(encoding="utf-8")
+    assert '"llmpro-{v}-py3-none-any.whl", "llmpro-{v}.tar.gz"' in toml

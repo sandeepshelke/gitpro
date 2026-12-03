@@ -8,6 +8,7 @@ import re
 import shlex
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -414,7 +415,8 @@ def _versions_module():
 # Files that must not carry the release version: it is written in src/gitpro/VERSION only. CHANGELOG, the
 # site's release history list and docs that name a past release on purpose are not in this list; the site's
 # version fields are placeholders (test_site_structured_data_is_the_release).
-NO_VERSION_COPIES = ["src/gitpro/__init__.py", "vscode/package.json", "server.json",
+NO_VERSION_COPIES = ["src/gitpro/__init__.py", "vscode/package.json", "server.json", "llmpro/pypi/server.json",
+                     "llmpro/pypi/pyproject.toml", "llmpro/src/llmpro/__init__.py",
                      ".claude-plugin/plugin.json", ".claude-plugin/marketplace.json"]
 
 
@@ -429,7 +431,10 @@ def test_version_is_written_in_one_place():
     assert VERSION not in (lock.get("version"), lock.get("packages", {}).get("", {}).get("version"))
     # VS Code loads no extension without a version (the integration test runs before --stamp): a placeholder
     assert _json("vscode/package.json")["version"] == "0.0.0" and "version" not in _json("server.json")
-    assert not any("version" in p for p in _json("server.json")["packages"])
+    for server in ("server.json", "llmpro/pypi/server.json"):
+        assert "version" not in _json(server) and not any("version" in p for p in _json(server)["packages"])
+    llmpro = tomllib.loads((ROOT / "llmpro/pypi/pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert (llmpro["version"], llmpro["dependencies"]) == ("0.0.0", ["gitpro==0.0.0"])
     assert "version" not in _json("vscode/package-lock.json")
     assert "version" not in _json("vscode/package-lock.json")["packages"][""]
     guide_numbers = set(re.findall(r"gitpro-(\d+\.\d+\.\d+)(?:\.vsix|-py3)", GUIDE))
@@ -462,24 +467,29 @@ def test_version_file_versions_are_changelog_headings():
 
 def test_stamp_writes_the_version_and_nothing_else(tmp_path):
     versions = _versions_module()
-    for rel in ("src/gitpro/VERSION", "vscode/package.json", "vscode/package-lock.json", "server.json"):
+    stamped = ["vscode/package.json", "server.json", "llmpro/pypi/server.json", "llmpro/pypi/pyproject.toml"]
+    for rel in ("src/gitpro/VERSION", "vscode/package-lock.json", *stamped):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_bytes((ROOT / rel).read_bytes())
     (tmp_path / "src/gitpro/VERSION").write_text("7.6.5\n", encoding="utf-8")
-    before = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in ("vscode/package.json", "server.json")}
+    before = {rel: (tmp_path / rel).read_text(encoding="utf-8") for rel in stamped}
     placeholder = '  "version": "0.0.0",\n'
-    assert versions.stamp(tmp_path) == ["vscode/package.json", "server.json"]
+    assert versions.stamp(tmp_path) == stamped
+    pyproject = before.pop("llmpro/pypi/pyproject.toml")
+    assert (tmp_path / "llmpro/pypi/pyproject.toml").read_text(encoding="utf-8") == \
+        pyproject.replace('version = "0.0.0"', 'version = "7.6.5"').replace("gitpro==0.0.0", "gitpro==7.6.5")
     for rel, old in before.items():
         new = (tmp_path / rel).read_text(encoding="utf-8")
         assert new != old and new.endswith("\n")
         # taking the version lines out gives the committed bytes back: nothing else moved
         assert re.sub(r'^ *"version": "7\.6\.5",\n', "", new, flags=re.M) == old.replace(placeholder, "")
     assert json.loads((tmp_path / "vscode/package.json").read_text(encoding="utf-8"))["version"] == "7.6.5"
-    server = json.loads((tmp_path / "server.json").read_text(encoding="utf-8"))
-    assert server["version"] == "7.6.5" and [p["version"] for p in server["packages"]] == ["7.6.5"]
-    again = {rel: (tmp_path / rel).read_bytes() for rel in before}
+    for rel in ("server.json", "llmpro/pypi/server.json"):
+        server = json.loads((tmp_path / rel).read_text(encoding="utf-8"))
+        assert server["version"] == "7.6.5" and [p["version"] for p in server["packages"]] == ["7.6.5"]
+    again = {rel: (tmp_path / rel).read_bytes() for rel in stamped}
     versions.stamp(tmp_path)
-    assert {rel: (tmp_path / rel).read_bytes() for rel in before} == again      # stamping twice changes nothing
+    assert {rel: (tmp_path / rel).read_bytes() for rel in stamped} == again      # stamping twice changes nothing
 
 
 def test_server_json_names_the_pypi_package():
@@ -487,6 +497,25 @@ def test_server_json_names_the_pypi_package():
     server = _json("server.json")
     assert [(p["registryType"], p["identifier"]) for p in server["packages"]] == [("pypi", "gitpro")]
     assert f"<!-- mcp-name: {server['name']} -->" in (ROOT / "README.md").read_text(encoding="utf-8")
+
+
+def test_the_llmpro_package_on_pypi_is_gitpro_under_its_name():
+    """llmpro/pypi: no code, gitpro pinned at the same version, gitpro's commands, and the README line the
+    MCP Registry looks for in the llmpro project (its server.json names that package)."""
+    root = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    llmpro = tomllib.loads((ROOT / "llmpro/pypi/pyproject.toml").read_text(encoding="utf-8"))
+    assert llmpro["project"]["name"] == "llmpro" and llmpro["project"]["dependencies"] == ["gitpro==0.0.0"]
+    assert llmpro["project"]["scripts"] == root["project"]["scripts"]
+    assert llmpro["project"]["requires-python"] == root["project"]["requires-python"]
+    assert "entry-points" not in llmpro["project"]           # gitpro's plugins would be found twice
+    assert llmpro["tool"]["hatch"]["build"]["targets"]["wheel"] == {"bypass-selection": True}
+    assert (ROOT / "llmpro/pypi/LICENSE").read_bytes() == (ROOT / "LICENSE").read_bytes()
+    server = _json("llmpro/pypi/server.json")
+    assert server["name"] == "io.github.sandeepshelke/llmpro"
+    assert [(p["registryType"], p["identifier"]) for p in server["packages"]] == [("pypi", "llmpro")]
+    assert f"<!-- mcp-name: {server['name']} -->" in (ROOT / "llmpro/pypi/README.md").read_text(encoding="utf-8")
+    cfg = tomllib.loads((ROOT / "releasepro.toml").read_text(encoding="utf-8"))["channel"]
+    assert cfg["pypi"]["also"] == ["llmpro"] and cfg["mcp-registry"]["also"] == [server["name"]]
 
 
 def test_version_json_reports_the_release(home, capsys):

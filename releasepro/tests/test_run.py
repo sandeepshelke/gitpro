@@ -981,6 +981,18 @@ def test_verify_changes_nothing_and_exits_0_when_every_channel_lists_it(world, c
     assert world.writes() == [] and world.asked == []
 
 
+def test_verify_checks_every_project_and_server_name_the_run_publishes(tmp_path, world, monkeypatch, capsys):
+    write_config(tmp_path, CONFIG.replace('project = "gitpro"\n', 'project = "gitpro"\nalso = ["gitpro-cli"]\n')
+                 .replace(f'name = "{MCP_NAME}"\n', f'name = "{MCP_NAME}"\nalso = ["io.github.Owner/other"]\n'))
+    real, missing = world.http, ("pypi.org/pypi/gitpro-cli/", "io.github.Owner%2Fother")
+    monkeypatch.setattr(rel, "http", lambda url, *a: (404, "") if any(m in url for m in missing) else real(url, *a))
+    world.on_pypi, world.market, world.openvsx = True, [V], [V]
+    assert verify() == 1
+    out = capsys.readouterr().out
+    assert f"✓ PyPI lists gitpro {V}" in out and f"✗ PyPI lists gitpro-cli {V}" in out
+    assert f"✓ the MCP Registry has {MCP_NAME} {V}" in out and f"✗ the MCP Registry has io.github.Owner/other {V}" in out
+
+
 def test_verify_json_is_alone_on_stdout(world, capsys):
     world.on_pypi, world.market = True, [V]       # Open VSX does not list it
     assert verify("--json") == 1

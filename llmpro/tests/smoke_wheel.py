@@ -38,8 +38,8 @@ def smoke(wheel):
         assert Path(imported.stdout.strip()).is_relative_to(venv), \
             'the smoke test imported the checkout instead of the wheel'
 
-        assert 'llmpro/VERSION' in names, 'VERSION is missing from the wheel'
-        version = zipfile.Path(wheel, 'llmpro/VERSION').read_text().split()[0]
+        assert 'llmpro/VERSION' not in names, 'llmpro has gitpro\'s version (0.5.1 on), not one of its own'
+        version = zipfile.Path(wheel, 'gitpro/VERSION').read_text().split()[0]
         result = run('--version')
         assert result.returncode == 0 and result.stdout.strip() == f'llmpro {version}', result
 

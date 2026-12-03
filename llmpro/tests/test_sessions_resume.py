@@ -16,7 +16,7 @@ from llmpro import cli, sessions
 from llmpro import store as cfg
 from llmpro.sessions import launch, remote, seen
 
-SRC = os.path.dirname(os.path.dirname(os.path.abspath(sessions.__file__)))
+SRC = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(sessions.__file__))))   # llmpro/src
 AID = 'aaaaaaaa-1111-4111-8111-111111111111'
 BID = 'bbbbbbbb-2222-4222-8222-222222222222'
 CID = 'cccccccc-3333-4333-8333-333333333333'
