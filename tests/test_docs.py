@@ -524,7 +524,7 @@ def test_capabilities_only_grow_and_the_changelog_names_the_new_ones(tmp_path):
     assert kept <= caps, f"capabilities taken away: {sorted(kept - caps)}"
     assert not REMOVED_CAPABILITIES & caps
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    removed = changelog.split("\n## ")[1].split("### Removed")[-1]      # the newest section
+    removed = changelog.split("\n## 0.5.0 ")[1].split("\n## ")[0].split("### Removed")[-1]   # 0.5.0's section
     assert not [c for c in sorted(REMOVED_CAPABILITIES) if f"`{c}`" not in removed]
     unnamed = sorted(c for c in caps - RELEASED_CAPABILITIES if f"`{c}`" not in changelog)
     assert not unnamed, f"CHANGELOG.md does not name the new capabilities {unnamed}"

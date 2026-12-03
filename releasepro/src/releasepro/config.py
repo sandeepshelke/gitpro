@@ -3,15 +3,11 @@ from __future__ import annotations
 
 import re
 import shlex
-import sys
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Dict, List, Optional
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:  # pragma: no cover - Python 3.9 and 3.10
-    import tomli as tomllib
+import tomllib
 
 FILE = "releasepro.toml"
 VERSION_RE = re.compile(r"\d+\.\d+\.\d+")

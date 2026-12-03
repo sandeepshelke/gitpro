@@ -4,19 +4,15 @@ from __future__ import annotations
 import json
 import os
 import re
-import sys
 from dataclasses import MISSING, dataclass, field, fields, replace
 from pathlib import Path
 from typing import Optional, Tuple
 
 from .util import expand_home as _expand
 
-if sys.version_info >= (3, 11):
-    import tomllib
-else:
-    import tomli as tomllib
+import tomllib
 
-_toml = tomllib  # the one TOML parser (tomllib, or tomli before 3.11)
+_toml = tomllib  # the one TOML parser
 
 ENV_VAR = "GITPRO_CONFIG"
 USER_CONFIG = ".config/gitpro.toml"  # relative to home

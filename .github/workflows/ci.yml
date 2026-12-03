@@ -46,7 +46,9 @@ jobs:
         if: runner.os == 'Linux'
         run: pytest -v llmpro/tests
       - run: python tests/smoke_providers.py
-      - run: python -m pip wheel --no-deps --wheel-dir dist .
+      # Built as release.yml builds it; each smoke test installs the wheel with its dependencies in a venv.
+      - run: pip install build
+      - run: python -m build --outdir dist .
       - run: python tests/smoke_wheel.py dist/*.whl
       - if: runner.os == 'Linux'
         run: python llmpro/tests/smoke_wheel.py dist/*.whl

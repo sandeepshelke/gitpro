@@ -22,14 +22,15 @@ inputs:
 runs:
   using: composite
   steps:
-    # releasepro from this action's own ref, in a venv of its own: the job's Python is left alone.
+    # releasepro from this action's own ref, in a venv of its own: the job's Python is left alone. The action
+    # is the releasepro/ folder of the gitpro repo; the package (gitpro, with llmpro and releasepro) is its parent.
     - name: Install releasepro
       shell: bash
       env:
         ACTION_PATH: ${{ github.action_path }}
       run: |
         python3 -m venv "$RUNNER_TEMP/releasepro"
-        "$RUNNER_TEMP/releasepro/bin/pip" install --quiet "$ACTION_PATH"
+        "$RUNNER_TEMP/releasepro/bin/pip" install --quiet "$ACTION_PATH/.."
     # gh reads the job's token from GH_TOKEN to see the GitHub release; releasepro never reads it.
     - name: Verify
       shell: bash
