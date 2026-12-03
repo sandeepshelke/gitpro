@@ -55,6 +55,23 @@ def test_pypi_and_mcp_registry_take_more_names_the_same_run_publishes(tmp_path):
     assert load(tmp_path, MINIMAL).mcp_names == []
 
 
+def test_the_extension_channels_take_more_names_the_same_run_publishes(tmp_path):
+    cfg = load(tmp_path, MINIMAL + '[channel.vscode-marketplace]\nextension = "pub.tool"\nalso = ["pub.tool-cli"]\n'
+                                   'vsix = "{name}-{v}.vsix"\n'
+                                   '[channel.openvsx]\nextension = "pub/tool"\nalso = ["pub/tool-cli"]\n')
+    assert cfg.marketplace.extensions == ["pub.tool", "pub.tool-cli"]
+    assert cfg.openvsx.extensions == ["pub/tool", "pub/tool-cli"]
+    assert [cfg.marketplace.vsix_of(e, "1.0.0") for e in cfg.marketplace.extensions] == \
+        ["tool-1.0.0.vsix", "tool-cli-1.0.0.vsix"]
+    texts = cfg.gate_texts("1.0.0")
+    assert texts["marketplace"] == "publishes pub.tool and pub.tool-cli 1.0.0 to the VS Code Marketplace"
+    assert texts["openvsx"] == "publishes pub/tool and pub/tool-cli 1.0.0 to Open VSX"
+    one = load(tmp_path, MINIMAL + '[channel.vscode-marketplace]\nextension = "pub.tool"\n'
+                                   '[channel.openvsx]\nextension = "pub/tool"\n').gate_texts("1.0.0")
+    assert one["marketplace"] == "publishes the VSIX to the VS Code Marketplace"
+    assert one["openvsx"] == "publishes the VSIX to Open VSX"
+
+
 def test_a_tag_and_assets_take_v(tmp_path):
     cfg = load(tmp_path, MINIMAL.replace('"VERSION"\n', '"VERSION"\ntag = "release-{v}"\n')
                + '[channel.github]\nassets = ["a-{v}.whl"]\n')

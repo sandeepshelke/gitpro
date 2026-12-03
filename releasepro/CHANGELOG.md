@@ -10,9 +10,11 @@ gitpro's CHANGELOG.md for its releases.
 
 ### Added
 
-- `[channel.pypi]` and `[channel.mcp-registry]` take `also = [...]`: more PyPI
-  projects or MCP servers one run publishes. `verify`, the gates and the release
-  notes name each of them.
+- `[channel.pypi]`, `[channel.vscode-marketplace]`, `[channel.openvsx]` and
+  `[channel.mcp-registry]` take `also = [...]`: more PyPI projects, extensions or
+  MCP servers one run publishes. `verify`, the gates and the release notes name
+  each of them. `{name}` in the Marketplace's `vsix` is the extension's name, and
+  `run` offers each VSIX the Marketplace doesn't list for upload by hand.
 
 ### Fixed
 

@@ -144,6 +144,18 @@ def test_get_it_names_every_project_and_server(repo):
     assert "- MCP Registry: `io.github.Owner/tool`, `io.github.Owner/cli`" in lines
 
 
+def test_get_it_names_every_extension(tmp_path):
+    (tmp_path / rcfg.FILE).write_text('[release]\nrepo = "Owner/tool"\nversion_file = "VERSION"\n'
+                                      '[channel.vscode-marketplace]\nextension = "pub.tool"\nalso = ["pub.cli"]\n'
+                                      '[channel.openvsx]\nextension = "pub/tool"\nalso = ["pub/cli"]\n', encoding="utf-8")
+    assert notes.get_it(rcfg.load(tmp_path / rcfg.FILE), "1.2.0") == [
+        "- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=pub.tool",
+        "- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName=pub.cli",
+        "- Open VSX: https://open-vsx.org/extension/pub/tool",
+        "- Open VSX: https://open-vsx.org/extension/pub/cli",
+    ]
+
+
 def test_release_notes_without_channels_have_no_get_it(repo):
     (repo / rcfg.FILE).write_text('[release]\nrepo = "Owner/tool"\nversion_file = "VERSION"\n[notes]\n',
                                   encoding="utf-8")

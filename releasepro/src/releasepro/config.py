@@ -26,6 +26,11 @@ def fill(text: str, v: str) -> str:
     return text.replace("{v}", v)
 
 
+def _vsix(extensions: List[str], v: str) -> str:
+    """What a gate publishes: "the VSIX" for one extension, else each name with the version."""
+    return "the VSIX" if len(extensions) == 1 else f"{' and '.join(extensions)} {v}"
+
+
 class SetupError(Exception):
     """releasepro.toml is missing or wrong; exit code 2."""
 
@@ -46,13 +51,26 @@ class Marketplace:
     extension: str                # publisher.name
     job: str                      # the job's name, before " / " for a called workflow
     publisher_url: str
-    vsix: str                     # asset to upload by hand when the job is skipped, with {v}
+    vsix: str                     # asset to upload by hand when the job is skipped, with {v} and {name}
+    also: List[str] = field(default_factory=list)   # more extensions the same run publishes
+
+    @property
+    def extensions(self) -> List[str]:
+        return [self.extension, *self.also]
+
+    def vsix_of(self, extension: str, v: str) -> str:
+        return fill(self.vsix, v).replace("{name}", extension.split(".", 1)[-1])
 
 
 @dataclass(frozen=True)
 class OpenVSX:
     extension: str                # namespace/name
     job: str
+    also: List[str] = field(default_factory=list)
+
+    @property
+    def extensions(self) -> List[str]:
+        return [self.extension, *self.also]
 
 
 @dataclass(frozen=True)
@@ -123,9 +141,9 @@ class Config:
             texts["pypi"] = (f"publishes {' and '.join(self.pypi.projects)} {v} to PyPI"
                              " (a version can never be uploaded again)")
         if self.marketplace:
-            texts["marketplace"] = "publishes the VSIX to the VS Code Marketplace"
+            texts["marketplace"] = f"publishes {_vsix(self.marketplace.extensions, v)} to the VS Code Marketplace"
         if self.openvsx:
-            texts["openvsx"] = "publishes the VSIX to Open VSX"
+            texts["openvsx"] = f"publishes {_vsix(self.openvsx.extensions, v)} to Open VSX"
         if self.mcp_registry:
             texts["mcp-registry"] = (f"publishes {'server.json' if not self.mcp_also else ' and '.join(self.mcp_names)}"
                                      f" {v} to the MCP Registry (it cannot be changed later)")
@@ -245,14 +263,14 @@ def load(path: Path) -> Config:
         cfg["marketplace"] = Marketplace(
             ext, t.get("job", str, "marketplace"),
             t.get("publisher_url", str, f"https://marketplace.visualstudio.com/manage/publishers/{publisher}"),
-            t.get("vsix", str, ""))
+            t.get("vsix", str, ""), t.get("also", list, []))
         t.done()
     if "openvsx" in channels.data:
         t = _Table("[channel.openvsx]", channels.get("openvsx", dict))
         ext = t.get("extension", str, required=True)
         if not re.fullmatch(r"[^/\s]+/[^/\s]+", ext):
             raise SetupError("[channel.openvsx] extension must be NAMESPACE/NAME")
-        cfg["openvsx"] = OpenVSX(ext, t.get("job", str, "openvsx"))
+        cfg["openvsx"] = OpenVSX(ext, t.get("job", str, "openvsx"), t.get("also", list, []))
         t.done()
     if "mcp-registry" in channels.data:
         t = _Table("[channel.mcp-registry]", channels.get("mcp-registry", dict))

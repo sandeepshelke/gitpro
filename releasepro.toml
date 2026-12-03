@@ -10,7 +10,7 @@ preflight = ["gitpro why"]            # must exit 0 before a run starts
 
 [channel.github]
 assets = ["gitpro-{v}-py3-none-any.whl", "gitpro-{v}.tar.gz", "llmpro-{v}-py3-none-any.whl", "llmpro-{v}.tar.gz",
-          "gitpro-{v}.vsix", "SHA256SUMS", "ANNOUNCEMENT.md"]
+          "gitpro-{v}.vsix", "llmpro-{v}.vsix", "SHA256SUMS", "ANNOUNCEMENT.md"]
 
 [channel.pypi]
 project = "gitpro"
@@ -18,10 +18,12 @@ also = ["llmpro"]                     # llmpro/pypi: installs gitpro at the same
 
 [channel.vscode-marketplace]
 extension = "yantrakar.gitpro"
-vsix = "gitpro-{v}.vsix"              # uploaded by hand when the marketplace job is skipped
+also = ["yantrakar.llmpro"]           # the same extension, packaged by scripts/llmpro_vsix.py
+vsix = "{name}-{v}.vsix"              # uploaded by hand when the marketplace job is skipped
 
 [channel.openvsx]
 extension = "yantrakar/gitpro"
+also = ["yantrakar/llmpro"]
 
 [channel.mcp-registry]
 name = "io.github.sandeepshelke/gitpro"

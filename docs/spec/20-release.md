@@ -421,6 +421,10 @@ Before the job can run (the Open VSX wiki, "Trusted Publishing" and "Namespace A
    `main`, like `pypi`.
 6. The repository variable `OPENVSX` set to `true`.
 
+From 0.5.1 the job publishes `gitpro-X.Y.Z.vsix` and then `llmpro-X.Y.Z.vsix`, one `ovsx publish`
+each (section 17). Steps 2 and 4 are per extension: `yantrakar/llmpro` needs its own first
+upload by hand and its own trusted publisher registration.
+
 ## 14. Marketplace from the run (added 2026-10-20)
 
 `marketplace.yml`'s job `publish` signs in to Microsoft Entra with `azure/login@v2`
@@ -430,9 +434,9 @@ so no secret is stored. Azure DevOps retires global personal access tokens on
 after `npm ci`:
 
     npx vsce verify-pat yantrakar --azure-credential
-    npx vsce publish --packagePath ../dist/*.vsix --skip-duplicate --azure-credential
+    npx vsce publish --packagePath "$vsix" --skip-duplicate --azure-credential
 
-on the VSIX it downloads from the GitHub release. `--skip-duplicate` makes a re-run pass
+for each VSIX it downloads from the GitHub release, gitpro's and then llmpro's (section 17). `--skip-duplicate` makes a re-run pass
 when the version is already published. Run by hand with `whoami`, it prints the
 identity's Marketplace profile ID and publishes nothing.
 
@@ -579,3 +583,28 @@ What stays: the sitemap `<lastmod>` is the date of the last commit that changed 
 
 The site goes live from the next release, or before it from `pages.yml` run by hand on
 main (section 1).
+
+## 17. llmpro released with gitpro (added 2026-12-03, 0.5.1)
+
+llmpro ships in the gitpro package and has its version, and each release publishes it wherever it
+publishes gitpro, under llmpro's name:
+
+| Channel | gitpro | llmpro |
+|---|---|---|
+| GitHub release | `gitpro-X.Y.Z-py3-none-any.whl`, `.tar.gz`, `.vsix` | `llmpro-X.Y.Z-py3-none-any.whl`, `.tar.gz`, `.vsix` |
+| PyPI | `gitpro` | `llmpro` (`llmpro/pypi`): no code, requires `gitpro==X.Y.Z`, the same commands |
+| VS Code Marketplace, Open VSX | `yantrakar.gitpro` | `yantrakar.llmpro`: gitpro's extension, renamed (`scripts/llmpro_vsix.py`) |
+| MCP Registry | `io.github.sandeepshelke/gitpro` | `io.github.sandeepshelke/llmpro` (`llmpro/pypi/server.json`) |
+| gitpro.dev | the release list | the same entry |
+
+`scripts/versions.py --stamp` writes the version into the llmpro package and its server.json.
+`scripts/llmpro_vsix.py DIST` runs after gitpro's `vsce package`: it puts llmpro's name, display name,
+description, keywords and README (`llmpro/vscode/README.md`) in place for one more `vsce package`,
+restores gitpro's, and fails unless the new VSIX holds gitpro's files and version. `tests/smoke_llmpro.py`
+installs the llmpro wheel against the run's gitpro wheel. `releasepro.toml` names the llmpro project,
+extensions and server with `also`, so `verify` checks each.
+
+Setup per channel, once: a PyPI trusted publisher on the `llmpro` project (environment `pypi`); on
+Open VSX, a first upload by hand of the `yantrakar.llmpro` 0.0.1 placeholder and then its trusted
+publisher (section 13); nothing for the Marketplace, whose managed identity publishes every
+`yantrakar` extension, nor for the MCP Registry, whose GitHub sign-in covers `io.github.sandeepshelke/*`.

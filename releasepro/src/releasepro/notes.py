@@ -109,10 +109,10 @@ def get_it(cfg: Config, v: str) -> List[str]:
     out = []
     for project in cfg.pypi.projects if cfg.pypi else []:
         out.append(f"- PyPI: `pip install {project}=={v}`, https://pypi.org/project/{project}/{v}/")
-    if cfg.marketplace:
-        out.append(f"- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName={cfg.marketplace.extension}")
-    if cfg.openvsx:
-        out.append(f"- Open VSX: https://open-vsx.org/extension/{cfg.openvsx.extension}")
+    for ext in cfg.marketplace.extensions if cfg.marketplace else []:
+        out.append(f"- VS Code Marketplace: https://marketplace.visualstudio.com/items?itemName={ext}")
+    for ext in cfg.openvsx.extensions if cfg.openvsx else []:
+        out.append(f"- Open VSX: https://open-vsx.org/extension/{ext}")
     if cfg.mcp_names:
         out.append(f"- MCP Registry: {', '.join(f'`{n}`' for n in cfg.mcp_names)}")
     return out

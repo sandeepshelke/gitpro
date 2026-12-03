@@ -993,6 +993,47 @@ def test_verify_checks_every_project_and_server_name_the_run_publishes(tmp_path,
     assert f"✓ the MCP Registry has {MCP_NAME} {V}" in out and f"✗ the MCP Registry has io.github.Owner/other {V}" in out
 
 
+def test_verify_checks_every_extension_the_run_publishes(tmp_path, world, monkeypatch, capsys):
+    write_config(tmp_path, CONFIG.replace('extension = "yantrakar.gitpro"\n', 'extension = "yantrakar.gitpro"\nalso = ["yantrakar.other"]\n')
+                 .replace('extension = "yantrakar/gitpro"\n', 'extension = "yantrakar/gitpro"\nalso = ["yantrakar/other"]\n'))
+    real = world.http
+    monkeypatch.setattr(rel, "http", lambda url, *a: (404, "") if "yantrakar/other" in url else real(url, *a))
+    monkeypatch.setattr(rel, "marketplace_versions", lambda ext: [V] if ext == "yantrakar.gitpro" else [])
+    world.on_pypi, world.openvsx = True, [V]
+    assert verify() == 1
+    out = capsys.readouterr().out
+    assert f"✓ the Marketplace lists yantrakar.gitpro {V}" in out and f"✗ the Marketplace lists yantrakar.other {V}" in out
+    assert f"✓ Open VSX lists yantrakar/gitpro {V}" in out and f"✗ Open VSX lists yantrakar/other {V}" in out
+
+
+def test_each_extension_the_marketplace_does_not_list_is_offered_for_upload_by_hand(tmp_path, world, monkeypatch):
+    write_config(tmp_path, CONFIG.replace('extension = "yantrakar.gitpro"\nvsix = "gitpro-{v}.vsix"\n',
+                                          'extension = "yantrakar.gitpro"\nalso = ["yantrakar.other"]\n'
+                                          'vsix = "{name}-{v}.vsix"\n'))
+    full_run(world)
+    looks = {"yantrakar.gitpro": 0, "yantrakar.other": 0}
+
+    def listed(ext):
+        looks[ext] += 1
+        return [V] if ext == "yantrakar.gitpro" or looks[ext] > 2 else []
+    monkeypatch.setattr(rel, "marketplace_versions", listed)
+    real = world.gh
+
+    def gh(acc, argv, stdin=None):
+        if argv[:2] == ["release", "download"]:
+            dest = Path(argv[argv.index("--dir") + 1])
+            (dest / f"other-{V}.vsix").write_bytes(world.vsix)
+            (dest / "SHA256SUMS").write_text(f"{hashlib.sha256(world.vsix).hexdigest()}  other-{V}.vsix\n")
+            world.calls.append(("gh", argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return real(acc, argv, stdin)
+    monkeypatch.setattr(rel, "gh", gh)
+    assert release("--yes") == 0
+    downloads = [c for kind, c in world.calls if kind == "gh" and c[:2] == ["release", "download"]]
+    assert len(downloads) == 1 and f"other-{V}.vsix" in downloads[0]
+    assert ("open", PUBLISHER_URL) in world.events
+
+
 def test_verify_json_is_alone_on_stdout(world, capsys):
     world.on_pypi, world.market = True, [V]       # Open VSX does not list it
     assert verify("--json") == 1

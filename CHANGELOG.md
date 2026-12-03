@@ -8,13 +8,16 @@ earlier versions are on [GitHub releases](https://github.com/sandeepshelke/gitpr
 
 ### Added
 
-- llmpro is on PyPI and the MCP Registry again, at gitpro's version:
+- llmpro is released wherever gitpro is, at gitpro's version:
   `pipx install llmpro` installs gitpro 0.5.1 with the same three commands,
-  and `uvx llmpro mcp` runs llmpro's MCP server, listed as
-  `io.github.sandeepshelke/llmpro`. Install one of the two with pipx, not both.
-- releasepro: `[channel.pypi]` and `[channel.mcp-registry]` take
-  `also = [...]` for more projects or servers one run publishes; `verify`
-  checks each of them.
+  `uvx llmpro mcp` runs llmpro's MCP server, listed as
+  `io.github.sandeepshelke/llmpro`, and the VS Code extension `yantrakar.llmpro`
+  (Marketplace and Open VSX) is gitpro's extension under llmpro's name.
+  Install one of each pair, not both.
+- releasepro: `[channel.pypi]`, `[channel.vscode-marketplace]`,
+  `[channel.openvsx]` and `[channel.mcp-registry]` take `also = [...]` for more
+  projects, extensions or servers one run publishes; `verify` checks each of
+  them.
 
 ### Fixed
 

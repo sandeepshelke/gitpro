@@ -89,6 +89,7 @@ jobs:
       - run: xvfb-run -a npm run test:integration
       - run: python3 ../scripts/versions.py --stamp
       - run: npx vsce package
+      - run: python3 ../scripts/llmpro_vsix.py .   # yantrakar.llmpro, checked against gitpro's VSIX
       - uses: actions/upload-artifact@v4
         with:
           name: vscode-extension
